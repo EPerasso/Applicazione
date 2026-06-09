@@ -6,9 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { api, UserPublic, Category, Quest, BadgeMeta } from '@/src/lib/api';
+import { api, UserPublic, Category, BadgeMeta } from '@/src/lib/api';
 import { colors, spacing, radius, fontSize } from '@/src/lib/theme';
 import { Avatar } from '@/src/components/Avatar';
+import { PieChart } from '@/src/components/PieChart';
 
 function xpProgress(totalXp: number, level: number) {
   let consumed = 0;
@@ -25,14 +26,15 @@ export default function Dashboard() {
   const [badgesMeta, setBadgesMeta] = useState<BadgeMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [completing, setCompleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [u, c, b] = await Promise.all([api.me(), api.categories(), api.badgesCatalog()]);
-      setUser(u);
-      setCats(c);
-      setBadgesMeta(b);
+      if (!u.onboarding_done) {
+        router.replace('/onboarding');
+        return;
+      }
+      setUser(u); setCats(c); setBadgesMeta(b);
     } catch {
       router.replace('/auth');
     } finally {
@@ -43,43 +45,39 @@ export default function Dashboard() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const logout = async () => {
-    await api.logout();
-    router.replace('/auth');
-  };
-
-  const completeQuest = async (q: Quest) => {
-    setCompleting(q.id);
-    try {
-      await api.completeQuest(q.id);
-      await load();
-    } catch {} finally { setCompleting(null); }
-  };
-
-  const removeQuest = async (q: Quest) => {
-    setCompleting(q.id);
-    try {
-      await api.deleteQuest(q.id);
-      await load();
-    } catch {} finally { setCompleting(null); }
-  };
-
   if (loading || !user) {
-    return <View style={styles.centered}><ActivityIndicator color={colors.brandPrimary} /></View>;
+    return <View style={s.centered}><ActivityIndicator color={colors.brandPrimary} /></View>;
   }
 
   const progress = xpProgress(user.total_xp, user.level);
-  const activeQuests = user.quests.filter((q) => q.status === 'active');
-  const completedCount = user.quests.filter((q) => q.status === 'completed').length;
+  const activeQuestsCount = user.quests.filter((q) => q.status === 'active').length;
+  const totalExperiences = Object.values(user.stats).reduce((acc, st) => acc + (st.experiences || 0), 0);
 
-  const catById = new Map(cats.map((c) => [c.id, c]));
-  const totalExperiences = Object.values(user.stats).reduce((acc, s) => acc + (s.experiences || 0), 0);
+  // Pie data: per-category XP (or experiences if all XP=0)
+  const pieData = cats.map((c) => ({
+    id: c.id,
+    label: c.label,
+    color: c.color,
+    value: user.stats[c.id]?.xp || 0,
+  })).filter((d) => d.value > 0);
+  // Fallback to experiences count if no XP
+  if (pieData.length === 0) {
+    cats.forEach((c) => {
+      const exp = user.stats[c.id]?.experiences || 0;
+      if (exp > 0) {
+        pieData.push({ id: c.id, label: c.label, color: c.color, value: exp });
+      }
+    });
+  }
+
+  // Profile mini-stats (age, height)
+  const profile = user.profile || {};
 
   return (
-    <View style={styles.root} testID="dashboard-screen">
+    <View style={s.root} testID="dashboard-screen">
       <SafeAreaView style={{ flex: 1 }} edges={['top']}>
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -89,229 +87,213 @@ export default function Dashboard() {
             />
           }
         >
-          {/* Header */}
-          <View style={styles.headerRow}>
+          {/* Header with name + settings */}
+          <View style={s.headerRow}>
             <View>
-              <Text style={styles.hello}>Ciao avventuriero,</Text>
-              <Text style={styles.name} testID="dashboard-user-name">{user.name}</Text>
+              <Text style={s.hello}>Ciao,</Text>
+              <Text style={s.name} testID="dashboard-user-name">{user.name}</Text>
             </View>
-            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-              <Pressable
-                testID="dashboard-share-button"
-                onPress={() => router.push('/share')}
-                style={styles.iconBtn}
-              >
-                <Ionicons name="share-social-outline" size={22} color={colors.onSurfaceTertiary} />
-              </Pressable>
-              <Pressable testID="dashboard-logout-button" onPress={logout} style={styles.iconBtn}>
-                <Ionicons name="log-out-outline" size={22} color={colors.onSurfaceTertiary} />
-              </Pressable>
-            </View>
+            <Pressable
+              testID="dashboard-settings-button"
+              onPress={() => router.push('/settings')}
+              style={s.iconBtn}
+            >
+              <Ionicons name="settings-outline" size={22} color={colors.onSurface} />
+            </Pressable>
           </View>
 
-          {/* Hero Card with gradient */}
+          {/* Hero with Full-body avatar */}
           <Pressable
             testID="dashboard-hero-card"
             onPress={() => router.push('/avatar')}
-            style={({ pressed }) => [styles.heroCard, pressed && { opacity: 0.95 }]}
+            style={({ pressed }) => [s.heroCard, pressed && { opacity: 0.95 }]}
           >
             <LinearGradient
               colors={colors.gradientHero}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFill}
             />
-            <View style={styles.heroRow}>
-              <View style={styles.avatarBox}>
-                <Avatar config={user.avatar} size={96} />
-                <View style={styles.editBadge}>
-                  <Ionicons name="pencil" size={12} color={colors.onBrandPrimary} />
+            <View style={s.heroLeft}>
+              <Avatar config={user.avatar} size={130} fullBody />
+              <View style={s.editFab}>
+                <Ionicons name="pencil" size={12} color={colors.onBrandPrimary} />
+              </View>
+            </View>
+            <View style={s.heroRight}>
+              <View style={s.heroTopRow}>
+                <View>
+                  <Text style={s.heroLabel}>LIVELLO</Text>
+                  <Text style={s.heroLevel} testID="dashboard-level">{user.level}</Text>
                 </View>
+                {user.streak.current > 0 && (
+                  <View style={s.streakPill} testID="dashboard-streak">
+                    <Ionicons name="flame" size={14} color="#FFFFFF" />
+                    <Text style={s.streakText}>{user.streak.current}</Text>
+                  </View>
+                )}
               </View>
-              <View style={styles.heroInfo}>
-                <Text style={styles.heroLabel}>LIVELLO</Text>
-                <Text style={styles.heroLevel} testID="dashboard-level">{user.level}</Text>
-                <Text style={styles.heroXp} testID="dashboard-total-xp">{user.total_xp} XP totali</Text>
+              <Text style={s.heroXp} testID="dashboard-total-xp">{user.total_xp} XP totali</Text>
+              <View style={s.xpBarTrack}>
+                <View style={[s.xpBarFill, { width: `${progress.ratio * 100}%` }]} />
               </View>
-              {user.streak.current > 0 && (
-                <View style={styles.streakPill} testID="dashboard-streak">
-                  <Ionicons name="flame" size={14} color="#FFFFFF" />
-                  <Text style={styles.streakText}>{user.streak.current}</Text>
+              <Text style={s.heroXpHint}>
+                {progress.inLevel}/{progress.needed} per Liv. {user.level + 1}
+              </Text>
+              {/* Profile mini-stats */}
+              {(profile.age || profile.height_cm) && (
+                <View style={s.miniStats}>
+                  {profile.age && <Text style={s.miniStat}>{profile.age} anni</Text>}
+                  {profile.age && profile.height_cm && <Text style={s.miniDot}>·</Text>}
+                  {profile.height_cm && <Text style={s.miniStat}>{profile.height_cm} cm</Text>}
                 </View>
               )}
             </View>
-            <View style={styles.heroFooter}>
-              <View style={styles.xpBarTrack}>
-                <View style={[styles.xpBarFill, { width: `${progress.ratio * 100}%` }]} />
-              </View>
-              <Text style={styles.heroXpHint}>
-                {progress.inLevel}/{progress.needed} verso Liv. {user.level + 1}
-              </Text>
-            </View>
           </Pressable>
 
-          {/* Quick stats */}
-          <View style={styles.quickRow}>
-            <View style={styles.quickCard}>
-              <Text style={styles.quickValue}>{totalExperiences}</Text>
-              <Text style={styles.quickLabel}>Esperienze fatte</Text>
-            </View>
-            <View style={styles.quickCard}>
-              <Text style={[styles.quickValue, { color: colors.accent }]}>{activeQuests.length}</Text>
-              <Text style={styles.quickLabel}>Missioni attive</Text>
-            </View>
-            <View style={styles.quickCard}>
-              <Text style={[styles.quickValue, { color: colors.success }]}>{completedCount}</Text>
-              <Text style={styles.quickLabel}>Completate</Text>
-            </View>
+          {/* Quick action buttons row */}
+          <View style={s.actionRow}>
+            <Pressable
+              testID="dashboard-missions-button"
+              onPress={() => router.push('/missions')}
+              style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Ionicons name="trophy-outline" size={22} color={colors.brandPrimary} />
+              <Text style={s.actionBtnText}>Missioni</Text>
+              {activeQuestsCount > 0 && (
+                <View style={s.countBadge} testID="dashboard-missions-count">
+                  <Text style={s.countBadgeText}>{activeQuestsCount}</Text>
+                </View>
+              )}
+            </Pressable>
+            <Pressable
+              testID="dashboard-share-button"
+              onPress={() => router.push('/share')}
+              style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Ionicons name="share-social-outline" size={22} color={colors.accent} />
+              <Text style={s.actionBtnText}>Carta</Text>
+            </Pressable>
+            <Pressable
+              testID="dashboard-logout-button"
+              onPress={async () => { await api.logout(); router.replace('/auth'); }}
+              style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Ionicons name="log-out-outline" size={22} color={colors.onSurfaceTertiary} />
+              <Text style={s.actionBtnText}>Esci</Text>
+            </Pressable>
           </View>
 
-          {/* Badges row */}
-          {badgesMeta.length > 0 && (
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Badge</Text>
-              <Text style={styles.sectionMeta}>{user.badges.length}/{badgesMeta.length}</Text>
-            </View>
-          )}
-          {badgesMeta.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.badgesScroll}
-              style={{ marginBottom: spacing.lg, maxHeight: 110 }}
-              testID="dashboard-badges-row"
-            >
-              {badgesMeta.map((b) => {
-                const earned = user.badges.includes(b.id);
+          {/* Categories — compact pill chips */}
+          <View style={s.sectionHeaderRow}>
+            <Text style={s.sectionTitle}>Categorie</Text>
+            <Text style={s.sectionMeta}>{totalExperiences} esperienze</Text>
+          </View>
+          <View style={s.catPills} testID="dashboard-categories">
+            {cats.map((cat) => {
+              const stat = user.stats[cat.id] || { experiences: 0, xp: 0 };
+              return (
+                <Pressable
+                  key={cat.id}
+                  testID={`dashboard-category-${cat.slug || cat.id}`}
+                  onPress={() => router.push({ pathname: '/category-detail', params: { id: cat.id } })}
+                  style={({ pressed }) => [
+                    s.catPill,
+                    { borderColor: cat.color },
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <View style={[s.catDot, { backgroundColor: cat.color }]} />
+                  <Text style={s.catPillLabel}>{cat.label}</Text>
+                  <View style={s.catCountBox}>
+                    <Text style={[s.catCountText, { color: cat.color }]}>{stat.experiences || 0}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Pie chart */}
+          <View style={s.sectionHeaderRow}>
+            <Text style={s.sectionTitle}>Bilanciamento</Text>
+          </View>
+          <View style={s.pieWrap}>
+            <PieChart
+              size={220}
+              data={pieData}
+              center={{ title: `${totalExperiences}`, subtitle: 'esperienze' }}
+            />
+            <View style={s.pieLegend}>
+              {cats.map((c) => {
+                const exp = user.stats[c.id]?.experiences || 0;
                 return (
-                  <View
-                    key={b.id}
-                    style={[styles.badgeCard, earned ? styles.badgeEarned : styles.badgeLocked]}
-                    testID={`dashboard-badge-${b.id}`}
-                  >
-                    <Ionicons
-                      name={b.icon as any}
-                      size={22}
-                      color={earned ? colors.brandPrimary : colors.onSurfaceTertiary}
-                    />
-                    <Text
-                      style={[styles.badgeName, earned && { color: colors.brandPrimary }]}
-                      numberOfLines={2}
-                    >
-                      {b.label}
-                    </Text>
+                  <View key={c.id} style={s.pieLegendItem}>
+                    <View style={[s.legendDot, { backgroundColor: c.color }]} />
+                    <Text style={s.legendLabel} numberOfLines={1}>{c.label}</Text>
+                    <Text style={s.legendVal}>{exp}</Text>
                   </View>
                 );
               })}
-            </ScrollView>
-          )}
-
-          {/* Missions section */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Missioni attive</Text>
-          </View>
-          {activeQuests.length === 0 ? (
-            <View style={styles.emptyMissions} testID="dashboard-no-missions">
-              <Ionicons name="sparkles-outline" size={28} color={colors.onSurfaceTertiary} />
-              <Text style={styles.emptyText}>
-                Vai in &quot;Fatti ispirare&quot; per ricevere missioni dall&apos;IA.
-              </Text>
             </View>
-          ) : (
-            activeQuests.map((q) => {
-              const cat = q.category_id ? catById.get(q.category_id) : null;
-              return (
-                <View key={q.id} style={styles.questCard} testID={`dashboard-quest-${q.id}`}>
-                  <View style={styles.questHeader}>
-                    <View style={{ flex: 1 }}>
-                      {cat && (
-                        <View style={[styles.catChip, { borderColor: cat.color }]}>
-                          <Text style={[styles.catChipText, { color: cat.color }]}>{cat.label}</Text>
-                        </View>
-                      )}
-                      <Text style={styles.questTitle}>{q.title}</Text>
-                    </View>
-                    <View style={styles.xpTag}>
-                      <Text style={styles.xpTagText}>+{q.xp} XP</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.questDesc}>{q.description}</Text>
-                  <View style={styles.questActions}>
-                    <Pressable
-                      testID={`dashboard-quest-complete-${q.id}`}
-                      onPress={() => completeQuest(q)}
-                      disabled={completing === q.id}
-                      style={({ pressed }) => [styles.completeBtn, pressed && { opacity: 0.85 }]}
+          </View>
+
+          {/* Badges — compact strip at bottom */}
+          {badgesMeta.length > 0 && (
+            <>
+              <View style={s.sectionHeaderRow}>
+                <Text style={s.sectionTitleSmall}>Badge</Text>
+                <Text style={s.sectionMeta}>{user.badges.length}/{badgesMeta.length}</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={s.badgesScroll}
+                style={{ maxHeight: 70 }}
+                testID="dashboard-badges-row"
+              >
+                {badgesMeta.map((b) => {
+                  const earned = user.badges.includes(b.id);
+                  return (
+                    <View
+                      key={b.id}
+                      style={[s.badgeMini, earned ? s.badgeMiniEarned : s.badgeMiniLocked]}
+                      testID={`dashboard-badge-${b.id}`}
                     >
-                      {completing === q.id ? (
-                        <ActivityIndicator color={colors.onBrandPrimary} size="small" />
-                      ) : (
-                        <>
-                          <Ionicons name="checkmark-circle" size={18} color={colors.onBrandPrimary} />
-                          <Text style={styles.completeText}>Completata</Text>
-                        </>
-                      )}
-                    </Pressable>
-                    <Pressable
-                      testID={`dashboard-quest-remove-${q.id}`}
-                      onPress={() => removeQuest(q)}
-                      style={({ pressed }) => [styles.removeBtn, pressed && { opacity: 0.85 }]}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={colors.onSurfaceTertiary} />
-                    </Pressable>
-                  </View>
-                </View>
-              );
-            })
+                      <Ionicons
+                        name={b.icon as any}
+                        size={18}
+                        color={earned ? colors.brandPrimary : colors.onSurfaceTertiary}
+                      />
+                      <Text
+                        style={[s.badgeMiniText, earned && { color: colors.brandPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {b.label}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            </>
           )}
 
-          {/* Stats per category */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Esperienze per categoria</Text>
-          </View>
-          {cats.map((cat) => {
-            const stat = user.stats[cat.id] || { experiences: 0, answered: 0, xp: 0 };
-            const catLevel = Math.max(1, Math.floor((stat.xp || 0) / 100) + 1);
-            const within = (stat.xp || 0) - (catLevel - 1) * 100;
-            const ratio = Math.min(1, within / 100);
-            return (
-              <View key={cat.id} style={styles.statCard} testID={`stat-card-${cat.slug || cat.id}`}>
-                <View style={[styles.statIcon, { backgroundColor: `${cat.color}22` }]}>
-                  <Ionicons name={cat.icon as any} size={22} color={cat.color} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.statHeader}>
-                    <Text style={styles.statName}>{cat.label}</Text>
-                    <Text style={[styles.statLevel, { color: cat.color }]}>Lv. {catLevel}</Text>
-                  </View>
-                  <Text style={styles.statMetaText}>
-                    {stat.experiences || 0} esperienze • {stat.xp || 0} XP
-                  </Text>
-                  <View style={styles.statXpTrack}>
-                    <View style={[styles.statXpFill, { width: `${ratio * 100}%`, backgroundColor: cat.color }]} />
-                  </View>
-                </View>
-              </View>
-            );
-          })}
-
-          <View style={{ height: 110 }} />
+          <View style={{ height: 100 }} />
         </ScrollView>
       </SafeAreaView>
 
       {/* Sticky CTA */}
-      <SafeAreaView edges={['bottom']} style={styles.ctaWrap}>
+      <SafeAreaView edges={['bottom']} style={s.ctaWrap}>
         <Pressable
           testID="dashboard-actions-button"
           onPress={() => router.push('/actions')}
-          style={({ pressed }) => [styles.ctaShadow, pressed && { opacity: 0.9 }]}
+          style={({ pressed }) => [s.ctaShadow, pressed && { opacity: 0.9 }]}
         >
           <LinearGradient
             colors={colors.gradientCta}
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={styles.cta}
+            style={s.cta}
           >
             <Ionicons name="flash" size={20} color={colors.onBrandPrimary} />
-            <Text style={styles.ctaText}>Azioni</Text>
+            <Text style={s.ctaText}>Azioni</Text>
           </LinearGradient>
         </Pressable>
       </SafeAreaView>
@@ -319,7 +301,7 @@ export default function Dashboard() {
   );
 }
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
   scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
@@ -334,125 +316,99 @@ const styles = StyleSheet.create({
   heroCard: {
     borderRadius: radius.lg, overflow: 'hidden',
     padding: spacing.lg, marginBottom: spacing.lg,
-    minHeight: 170,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 220,
   },
-  heroRow: { flexDirection: 'row', alignItems: 'center' },
-  avatarBox: { position: 'relative', marginRight: spacing.lg },
-  editBadge: {
-    position: 'absolute', bottom: -2, right: -2,
+  heroLeft: { position: 'relative' },
+  editFab: {
+    position: 'absolute', bottom: 4, right: -4,
     width: 26, height: 26, borderRadius: 13,
     backgroundColor: colors.brandPrimary,
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 2, borderColor: '#0E0C1A',
   },
+  heroRight: { flex: 1 },
+  heroTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  heroLabel: { color: 'rgba(255,255,255,0.78)', fontSize: 10, letterSpacing: 1.5, fontWeight: '800' },
+  heroLevel: { color: '#FFFFFF', fontSize: 40, fontWeight: '800', lineHeight: 42 },
+  heroXp: { color: 'rgba(255,255,255,0.95)', fontSize: fontSize.base, fontWeight: '700', marginTop: 2 },
   streakPill: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     backgroundColor: 'rgba(0,0,0,0.35)',
     paddingHorizontal: spacing.sm, paddingVertical: 4,
     borderRadius: radius.pill,
-    alignSelf: 'flex-start',
   },
   streakText: { color: '#FFFFFF', fontSize: fontSize.sm, fontWeight: '800' },
-  heroInfo: { flex: 1 },
-  heroLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 11, letterSpacing: 1.5, fontWeight: '700' },
-  heroLevel: { color: '#FFFFFF', fontSize: 44, fontWeight: '800', lineHeight: 48 },
-  heroXp: { color: 'rgba(255,255,255,0.9)', fontSize: fontSize.base, marginTop: 2, fontWeight: '600' },
-  heroFooter: { marginTop: spacing.md },
-  xpBarTrack: {
-    height: 8, backgroundColor: 'rgba(0,0,0,0.3)',
-    borderRadius: radius.pill, overflow: 'hidden',
-  },
+  xpBarTrack: { height: 6, backgroundColor: 'rgba(0,0,0,0.3)', borderRadius: radius.pill, marginTop: spacing.sm, overflow: 'hidden' },
   xpBarFill: { height: '100%', backgroundColor: '#FFFFFF', borderRadius: radius.pill },
   heroXpHint: { color: 'rgba(255,255,255,0.85)', fontSize: 11, marginTop: 4, fontWeight: '600' },
-  quickRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
-  quickCard: {
-    flex: 1, backgroundColor: colors.surfaceSecondary,
-    borderRadius: radius.md, padding: spacing.md,
-    alignItems: 'center', borderWidth: 1, borderColor: colors.border,
+  miniStats: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.sm },
+  miniStat: { color: 'rgba(255,255,255,0.9)', fontSize: fontSize.sm, fontWeight: '700' },
+  miniDot: { color: 'rgba(255,255,255,0.6)', fontSize: fontSize.sm },
+  actionRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
+  actionBtn: {
+    flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4,
+    backgroundColor: colors.surfaceSecondary, borderRadius: radius.md,
+    paddingVertical: spacing.md, borderWidth: 1, borderColor: colors.border,
+    position: 'relative',
   },
-  quickValue: { color: colors.brandPrimary, fontSize: fontSize['2xl'], fontWeight: '800' },
-  quickLabel: { color: colors.onSurfaceTertiary, fontSize: 11, marginTop: 2, textAlign: 'center' },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.md, marginTop: spacing.sm },
+  actionBtnText: { color: colors.onSurface, fontWeight: '700', fontSize: fontSize.sm },
+  countBadge: {
+    position: 'absolute', top: 6, right: 10,
+    minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9,
+    backgroundColor: colors.brandPrimary, alignItems: 'center', justifyContent: 'center',
+  },
+  countBadgeText: { color: colors.onBrandPrimary, fontSize: 10, fontWeight: '800' },
+  sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm, marginTop: spacing.md },
   sectionTitle: {
     color: colors.onSurfaceSecondary, fontSize: fontSize.sm,
     fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase',
   },
-  sectionMeta: { color: colors.onSurfaceTertiary, fontSize: fontSize.sm, fontWeight: '700' },
-  badgesScroll: { gap: spacing.sm, paddingHorizontal: 0 },
-  badgeCard: {
-    width: 92, height: 92, borderRadius: radius.md,
-    padding: spacing.sm, alignItems: 'center', justifyContent: 'center',
-    gap: 4, borderWidth: 1.5, marginRight: spacing.sm,
-  },
-  badgeEarned: {
-    backgroundColor: colors.brandTertiary,
-    borderColor: colors.brandPrimary,
-  },
-  badgeLocked: {
-    backgroundColor: colors.surfaceSecondary,
-    borderColor: colors.border,
-    opacity: 0.6,
-  },
-  badgeName: {
+  sectionTitleSmall: {
     color: colors.onSurfaceTertiary, fontSize: 11,
-    fontWeight: '700', textAlign: 'center',
+    fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase',
   },
-  emptyMissions: {
+  sectionMeta: { color: colors.onSurfaceTertiary, fontSize: fontSize.sm, fontWeight: '600' },
+  catPills: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
+  catPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: spacing.md, paddingVertical: 8,
+    borderRadius: radius.pill, borderWidth: 1.5,
     backgroundColor: colors.surfaceSecondary,
-    borderRadius: radius.md, padding: spacing.lg,
-    alignItems: 'center', borderWidth: 1, borderColor: colors.border,
-    borderStyle: 'dashed', marginBottom: spacing.lg, gap: spacing.sm,
   },
-  emptyText: { color: colors.onSurfaceTertiary, fontSize: fontSize.sm, textAlign: 'center' },
-  questCard: {
+  catDot: { width: 8, height: 8, borderRadius: 4 },
+  catPillLabel: { color: colors.onSurface, fontWeight: '600', fontSize: fontSize.sm },
+  catCountBox: {
+    minWidth: 22, paddingHorizontal: 6, paddingVertical: 1,
+    borderRadius: radius.pill, backgroundColor: colors.surface,
+    alignItems: 'center',
+  },
+  catCountText: { fontSize: 11, fontWeight: '800' },
+  pieWrap: {
     backgroundColor: colors.surfaceSecondary, borderRadius: radius.md,
-    padding: spacing.md, marginBottom: spacing.sm,
+    padding: spacing.md, marginBottom: spacing.lg,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
     borderWidth: 1, borderColor: colors.border,
   },
-  questHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.sm },
-  catChip: {
-    alignSelf: 'flex-start', paddingHorizontal: spacing.sm, paddingVertical: 2,
-    borderRadius: radius.sm, borderWidth: 1, marginBottom: 4,
+  pieLegend: { flex: 1, gap: 4 },
+  pieLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  legendLabel: { color: colors.onSurfaceSecondary, fontSize: fontSize.sm, flex: 1 },
+  legendVal: { color: colors.onSurface, fontSize: fontSize.sm, fontWeight: '700' },
+  badgesScroll: { gap: spacing.sm, paddingHorizontal: 0, paddingVertical: 4 },
+  badgeMini: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: spacing.md, paddingVertical: 8,
+    borderRadius: radius.pill, borderWidth: 1.5,
+    marginRight: spacing.sm,
   },
-  catChipText: { fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  questTitle: { color: colors.onSurface, fontSize: fontSize.lg, fontWeight: '700' },
-  questDesc: { color: colors.onSurfaceSecondary, fontSize: fontSize.sm, lineHeight: 20, marginBottom: spacing.sm },
-  xpTag: {
-    backgroundColor: colors.brandTertiary, borderColor: colors.brandPrimary,
-    borderWidth: 1, paddingHorizontal: spacing.sm, paddingVertical: 4,
-    borderRadius: radius.sm, marginLeft: spacing.sm,
-  },
-  xpTagText: { color: colors.brandPrimary, fontSize: 11, fontWeight: '800' },
-  questActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  completeBtn: {
-    flex: 1, backgroundColor: colors.brandPrimary,
-    borderRadius: radius.md, paddingVertical: spacing.sm,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
-  },
-  completeText: { color: colors.onBrandPrimary, fontWeight: '700', fontSize: fontSize.base },
-  removeBtn: {
-    width: 44, height: 40, borderRadius: radius.md,
-    backgroundColor: colors.surfaceTertiary,
-    alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: colors.border,
-  },
-  statCard: {
-    backgroundColor: colors.surfaceSecondary, borderRadius: radius.md,
-    padding: spacing.md, flexDirection: 'row', alignItems: 'center',
-    marginBottom: spacing.sm, borderWidth: 1, borderColor: colors.border,
-  },
-  statIcon: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginRight: spacing.md },
-  statHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  statName: { color: colors.onSurface, fontSize: fontSize.lg, fontWeight: '600' },
-  statLevel: { fontSize: fontSize.sm, fontWeight: '700' },
-  statMetaText: { color: colors.onSurfaceTertiary, fontSize: fontSize.sm, marginTop: 2 },
-  statXpTrack: { height: 4, backgroundColor: colors.surface, borderRadius: radius.pill, marginTop: 8, overflow: 'hidden' },
-  statXpFill: { height: '100%', borderRadius: radius.pill },
+  badgeMiniEarned: { backgroundColor: colors.brandTertiary, borderColor: colors.brandPrimary },
+  badgeMiniLocked: { backgroundColor: colors.surfaceSecondary, borderColor: colors.border, opacity: 0.55 },
+  badgeMiniText: { color: colors.onSurfaceTertiary, fontSize: 11, fontWeight: '700' },
   ctaWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: spacing.lg },
   ctaShadow: { marginBottom: spacing.md, borderRadius: radius.md, overflow: 'hidden' },
   cta: {
-    paddingVertical: spacing.lg,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
+    paddingVertical: spacing.lg, flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
   },
   ctaText: { color: colors.onBrandPrimary, fontSize: fontSize.lg, fontWeight: '700' },
 });

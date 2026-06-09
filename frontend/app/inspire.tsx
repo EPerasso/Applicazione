@@ -67,7 +67,7 @@ export default function InspireScreen() {
             <View style={{ width: 40 }} />
           </View>
           <ScrollView contentContainerStyle={s.body}>
-            <Text style={s.subtitle}>L&apos;IA proporrà missioni per te. Accettale per inserirle nella dashboard.</Text>
+            <Text style={s.subtitle}>Riceverai missioni personalizzate. Accettale per inserirle nella dashboard.</Text>
             {cats.length > 4 && (
               <SearchBar
                 testID="inspire-category-search"
@@ -118,7 +118,7 @@ export default function InspireScreen() {
         {loading ? (
           <View style={s.centerBox}>
             <ActivityIndicator color={colors.brandPrimary} size="large" />
-            <Text style={s.loadingText}>L&apos;IA sta generando le tue missioni…</Text>
+            <Text style={s.loadingText}>Sto preparando le tue missioni…</Text>
           </View>
         ) : error ? (
           <View style={s.centerBox}>

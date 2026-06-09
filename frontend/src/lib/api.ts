@@ -48,6 +48,16 @@ export type UserPublic = {
   avatar: { bg?: string; skin?: string; eyes?: string; mouth?: string; hat?: string };
   streak: { current: number; best: number; last_active_date: string | null };
   badges: string[];
+  profile: {
+    age?: number;
+    height_cm?: number;
+    gender?: string;
+    lifestyle?: string;
+    hobbies?: string[];
+    goal?: string;
+    theme?: string;
+  };
+  onboarding_done: boolean;
 };
 
 export type AvatarOption = { id: string; label: string; color?: string; level: number };
@@ -148,5 +158,11 @@ export const api = {
   async badgesCatalog(): Promise<BadgeMeta[]> { return authedFetch('/badges'); },
   async updateAvatar(patch: Partial<UserPublic['avatar']>): Promise<UserPublic> {
     return authedFetch('/me/avatar', { method: 'PUT', body: JSON.stringify(patch) });
+  },
+  async updateProfile(patch: Partial<UserPublic['profile']> & { onboarding_done?: boolean }): Promise<UserPublic> {
+    return authedFetch('/me/profile', { method: 'PUT', body: JSON.stringify(patch) });
+  },
+  async categoryTouched(category_id: string): Promise<{ category_id: string; subcategories: { id: string; label: string; is_default: boolean; answered: number }[] }> {
+    return authedFetch(`/me/category/${encodeURIComponent(category_id)}/touched`);
   },
 };

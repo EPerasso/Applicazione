@@ -32,7 +32,7 @@ const ACTIONS: ActionItem[] = [
   {
     id: 'inspire',
     title: 'Fatti ispirare',
-    subtitle: 'Missioni AI da accettare o rifiutare',
+    subtitle: 'Missioni proposte da accettare o rifiutare',
     icon: 'sparkles',
     route: '/inspire',
   },

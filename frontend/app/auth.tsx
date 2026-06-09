@@ -40,10 +40,11 @@ export default function AuthScreen() {
     try {
       if (mode === 'login') {
         await api.login(email.trim(), password);
+        router.replace('/dashboard');
       } else {
-        await api.register(email.trim(), password, name.trim());
+        const user = await api.register(email.trim(), password, name.trim());
+        router.replace(user.onboarding_done ? '/dashboard' : '/onboarding');
       }
-      router.replace('/dashboard');
     } catch (e: any) {
       setError(e.message || 'Errore di autenticazione');
     } finally {

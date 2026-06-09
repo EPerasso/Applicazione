@@ -88,6 +88,8 @@ class UserPublic(BaseModel):
     avatar: dict = {}
     streak: dict = {}
     badges: List[str] = []
+    profile: dict = {}
+    onboarding_done: bool = False
 
 
 class RegisterRequest(BaseModel):
@@ -190,6 +192,8 @@ def to_public_user(user_doc: dict) -> UserPublic:
         avatar=user_doc.get("avatar", DEFAULT_AVATAR),
         streak=user_doc.get("streak", {"current": 0, "best": 0, "last_active_date": None}),
         badges=user_doc.get("badges", []),
+        profile=user_doc.get("profile", {}),
+        onboarding_done=bool(user_doc.get("onboarding_done", False)),
     )
 
 
@@ -284,6 +288,12 @@ BADGES = [
     {"id": "contributor", "label": "Contributore", "description": "Prima domanda suggerita", "icon": "create"},
     {"id": "questgiver", "label": "Crociato", "description": "Prima missione completata", "icon": "trophy"},
     {"id": "polymath", "label": "Polimata", "description": "Almeno 1 esperienza in ogni categoria di default", "icon": "library"},
+    {"id": "introduced", "label": "Esordiente", "description": "Scheda personaggio completata", "icon": "person-add"},
+    {"id": "strategist", "label": "Stratega", "description": "Obiettivo principale impostato", "icon": "compass-outline"},
+    {"id": "athlete_seed", "label": "Atleta in erba", "description": "Stile di vita molto attivo", "icon": "barbell"},
+    {"id": "bookworm", "label": "Topo di biblioteca", "description": "Tra gli hobby c'è la lettura", "icon": "book"},
+    {"id": "globe_dreamer", "label": "Sognatore globale", "description": "Tra gli hobby ci sono i viaggi", "icon": "earth"},
+    {"id": "creator", "label": "Creatore", "description": "Tra gli hobby c'è arte o musica", "icon": "color-palette"},
 ]
 
 
@@ -323,9 +333,13 @@ async def _default_category_ids() -> set:
 
 def evaluate_badges(badges: list, *, total_experiences: int, streak: dict,
                     suggested_count: int, completed_quests: int,
-                    cats_with_xp: set, default_cat_ids: set) -> list:
+                    cats_with_xp: set, default_cat_ids: set,
+                    profile: Optional[dict] = None,
+                    onboarding_done: bool = False) -> list:
     """Return the updated badge list (with any newly earned slugs appended)."""
     earned = set(badges or [])
+    profile = profile or {}
+    hobbies = set(profile.get("hobbies") or [])
     rules = [
         ("first_step", total_experiences >= 1),
         ("explorer_10", total_experiences >= 10),
@@ -337,6 +351,12 @@ def evaluate_badges(badges: list, *, total_experiences: int, streak: dict,
         ("contributor", suggested_count >= 1),
         ("questgiver", completed_quests >= 1),
         ("polymath", default_cat_ids and default_cat_ids.issubset(cats_with_xp)),
+        ("introduced", onboarding_done),
+        ("strategist", bool(profile.get("goal"))),
+        ("athlete_seed", profile.get("lifestyle") == "molto_attivo"),
+        ("bookworm", "lettura" in hobbies),
+        ("globe_dreamer", "viaggi" in hobbies),
+        ("creator", bool(hobbies & {"arte", "musica"})),
     ]
     for slug, cond in rules:
         if cond:
@@ -362,6 +382,8 @@ async def post_xp_update(user_doc: dict, stats: dict, *, did_complete_quest: boo
         completed_quests=completed_quests,
         cats_with_xp=cats_with_xp,
         default_cat_ids=default_cat_ids,
+        profile=user_doc.get("profile"),
+        onboarding_done=bool(user_doc.get("onboarding_done")),
     )
     return {"streak": streak, "badges": badges}
 
@@ -705,6 +727,80 @@ async def update_avatar(req: AvatarUpdate, user=Depends(get_current_user)):
     return to_public_user(user)
 
 
+# ========== PROFILE / ONBOARDING ==========
+class ProfileUpdate(BaseModel):
+    age: Optional[int] = None
+    height_cm: Optional[int] = None
+    gender: Optional[str] = None
+    lifestyle: Optional[str] = None  # sedentario | attivo | molto_attivo
+    hobbies: Optional[List[str]] = None
+    goal: Optional[str] = None       # crescita / fitness / relazioni / lavoro / hobby
+    theme: Optional[str] = None
+    onboarding_done: Optional[bool] = None
+
+
+@api_router.put("/me/profile", response_model=UserPublic)
+async def update_profile(req: ProfileUpdate, user=Depends(get_current_user)):
+    profile = user.get("profile") or {}
+    patch = req.model_dump(exclude_none=True)
+    onboarding_done = user.get("onboarding_done", False)
+    if "onboarding_done" in patch:
+        onboarding_done = bool(patch.pop("onboarding_done"))
+    # basic validation
+    if "age" in patch:
+        if not (8 <= patch["age"] <= 120):
+            raise HTTPException(status_code=400, detail="Età deve essere tra 8 e 120")
+    if "height_cm" in patch:
+        if not (80 <= patch["height_cm"] <= 250):
+            raise HTTPException(status_code=400, detail="Altezza deve essere tra 80 e 250 cm")
+    if "lifestyle" in patch and patch["lifestyle"] not in ("sedentario", "attivo", "molto_attivo"):
+        raise HTTPException(status_code=400, detail="Stile di vita non valido")
+    if "hobbies" in patch:
+        patch["hobbies"] = [h for h in patch["hobbies"] if isinstance(h, str)][:10]
+    profile.update(patch)
+    # Re-evaluate badges (profile contributes)
+    stats = user.get("stats", {})
+    user["profile"] = profile
+    user["onboarding_done"] = onboarding_done
+    extra = await post_xp_update(user, stats)
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"profile": profile, "onboarding_done": onboarding_done, **extra}},
+    )
+    # merge extra (streak, badges) back into local doc so response is fresh
+    user.update(extra)
+    return to_public_user(user)
+
+
+# ========== CATEGORY DETAIL (subcategories user touched) ==========
+@api_router.get("/me/category/{category_id}/touched")
+async def category_touched(category_id: str, user=Depends(get_current_user)):
+    answered = user.get("answered_question_ids", [])
+    if not answered:
+        return {"category_id": category_id, "subcategories": []}
+    # Look up questions answered, grouped by subcategory
+    qs = await db.questions.find(
+        {"id": {"$in": answered}, "category_id": category_id},
+        {"_id": 0, "subcategory_id": 1, "id": 1},
+    ).to_list(2000)
+    counts: dict = {}
+    for q in qs:
+        counts[q["subcategory_id"]] = counts.get(q["subcategory_id"], 0) + 1
+    if not counts:
+        return {"category_id": category_id, "subcategories": []}
+    subs = await db.subcategories.find(
+        {"id": {"$in": list(counts.keys())}},
+        {"_id": 0},
+    ).to_list(1000)
+    result = [
+        {"id": s["id"], "label": s["label"], "is_default": s.get("is_default", False),
+         "answered": counts[s["id"]]}
+        for s in subs
+    ]
+    result.sort(key=lambda r: (-r["answered"], r["label"]))
+    return {"category_id": category_id, "subcategories": result}
+
+
 # ========== SEED ==========
 DEFAULT_CATEGORIES = [
     {"slug": "lavoro", "label": "Lavoro", "icon": "briefcase-outline", "color": "#60A5FA"},
@@ -715,7 +811,12 @@ DEFAULT_CATEGORIES = [
 ]
 
 SEED_SUBS = {
-    "lavoro": ["Elettricità", "Sanità", "Turismo", "Meccanica", "Informatica"],
+    "lavoro": [
+        "Tecnologia / IT", "Sanità e medicina", "Istruzione e formazione",
+        "Commercio e vendite", "Turismo e ristorazione", "Edilizia e artigianato",
+        "Trasporti e logistica", "Finanza e amministrazione",
+        "Marketing e comunicazione", "Arte, media e spettacolo",
+    ],
     "amore": ["Relazioni di coppia", "Amicizia", "Famiglia", "Appuntamenti", "Convivenza"],
     "vita": ["Cucina", "Bricolage", "Giardinaggio", "Lettura", "Mindfulness"],
     "sport": ["Sci", "Nuoto", "Calcio", "Ciclismo", "Palestra"],
@@ -724,31 +825,36 @@ SEED_SUBS = {
 
 # Map (cat_slug, sub_label) -> list of experience questions
 SEED_QS: dict = {
-    ("lavoro", "Elettricità"): ["Sai cambiare una presa elettrica?", "Hai mai installato un lampadario?", "Sai leggere uno schema elettrico?", "Hai mai sostituito un interruttore?", "Sai riconoscere fase e neutro?"],
-    ("lavoro", "Sanità"): ["Hai fatto un corso di primo soccorso?", "Sai fare la manovra di Heimlich?", "Hai mai assistito qualcuno con un malore?", "Sai misurare la pressione?", "Hai mai donato il sangue?"],
-    ("lavoro", "Turismo"): ["Hai mai lavorato in un hotel?", "Hai fatto la guida turistica?", "Sai gestire prenotazioni?", "Hai mai accolto turisti stranieri?", "Hai esperienza con tour operator?"],
-    ("lavoro", "Meccanica"): ["Sai cambiare l'olio dell'auto?", "Hai mai sostituito una ruota?", "Sai cambiare le candele?", "Hai mai aperto un cofano per controllarlo?", "Sai usare una chiave dinamometrica?"],
-    ("lavoro", "Informatica"): ["Hai mai scritto codice?", "Sai usare il terminale?", "Hai installato un sistema operativo?", "Sai creare un sito web?", "Hai mai configurato un router?"],
-    ("amore", "Relazioni di coppia"): ["Hai mai vissuto una relazione lunga?", "Hai mai festeggiato un anniversario importante?", "Hai mai litigato e fatto pace?", "Hai presentato il partner alla famiglia?", "Hai mai pianificato un futuro insieme?"],
-    ("amore", "Amicizia"): ["Hai un amico storico da almeno 10 anni?", "Hai mai organizzato una sorpresa per un amico?", "Hai aiutato un amico in un momento difficile?", "Hai mai litigato con un amico?", "Hai un gruppo di amici stabile?"],
-    ("amore", "Famiglia"): ["Hai cucinato per i tuoi familiari?", "Hai organizzato una festa di famiglia?", "Hai vissuto con i nonni?", "Hai mai avuto cura di un parente malato?", "Hai un rito familiare ricorrente?"],
-    ("amore", "Appuntamenti"): ["Hai mai usato app di dating?", "Hai avuto un primo appuntamento al buio?", "Hai cucinato per un appuntamento?", "Hai mai chiesto qualcuno di uscire di persona?", "Hai mai pianificato un appuntamento creativo?"],
-    ("amore", "Convivenza"): ["Hai mai convissuto?", "Hai diviso le spese di casa?", "Hai organizzato un trasloco di coppia?", "Hai mai gestito un conflitto domestico?", "Hai mai adottato un animale insieme?"],
-    ("vita", "Cucina"): ["Hai mai cucinato la pasta fatta in casa?", "Sai impastare il pane?", "Hai mai preparato un dolce da zero?", "Hai cucinato un menù completo per ospiti?", "Sai usare il lievito madre?"],
-    ("vita", "Bricolage"): ["Hai mai montato un mobile IKEA?", "Sai usare un trapano?", "Hai mai dipinto una parete?", "Sai fare piccole riparazioni in casa?", "Hai mai costruito qualcosa da zero?"],
-    ("vita", "Giardinaggio"): ["Hai mai coltivato un orto?", "Sai potare una pianta?", "Hai un'erba aromatica sul balcone?", "Hai mai trapiantato un fiore?", "Sai riconoscere le malattie delle piante?"],
-    ("vita", "Lettura"): ["Hai letto più di 10 libri in un anno?", "Hai mai letto un classico russo?", "Hai mai partecipato a un club del libro?", "Hai letto un libro in lingua originale?", "Hai una libreria personale?"],
-    ("vita", "Mindfulness"): ["Hai mai meditato per 10 minuti?", "Hai fatto un ritiro di silenzio?", "Tieni un diario quotidiano?", "Hai mai fatto yoga?", "Pratichi la respirazione consapevole?"],
-    ("sport", "Sci"): ["Sai sciare?", "Hai mai sciato in fuoripista?", "Hai fatto una settimana bianca?", "Sai usare lo snowboard?", "Hai mai partecipato a una gara di sci?"],
-    ("sport", "Nuoto"): ["Sai nuotare?", "Hai mai fatto 1km in piscina?", "Sai fare lo stile farfalla?", "Hai mai nuotato in mare aperto?", "Hai partecipato a una gara di nuoto?"],
-    ("sport", "Calcio"): ["Giochi a calcio regolarmente?", "Hai mai segnato un gol da fuori area?", "Fai parte di una squadra?", "Hai mai vinto un torneo?", "Sai colpire di testa?"],
-    ("sport", "Ciclismo"): ["Hai mai fatto 50km in bici in un giorno?", "Sai aggiustare una camera d'aria?", "Hai una bici da corsa?", "Hai mai fatto un cicloturismo?", "Hai partecipato a una granfondo?"],
-    ("sport", "Palestra"): ["Vai in palestra regolarmente?", "Sai fare 10 trazioni alla sbarra?", "Hai mai seguito un programma con personal trainer?", "Sai fare uno squat con bilanciere?", "Hai mai partecipato a una gara di forza?"],
-    ("viaggi", "Europa"): ["Hai mai visitato Parigi?", "Hai fatto un viaggio interrail?", "Hai mai dormito in un ostello in Europa?", "Hai visitato più di 10 paesi europei?", "Hai mai guidato in autostrada all'estero?"],
-    ("viaggi", "Asia"): ["Hai visitato il Giappone?", "Hai mangiato cibo di strada in Asia?", "Hai mai dormito in un tempio?", "Hai visitato un mercato notturno?", "Hai imparato qualche parola di una lingua asiatica?"],
-    ("viaggi", "Americhe"): ["Hai mai visitato gli USA?", "Hai fatto un road trip americano?", "Hai mai visto le cascate del Niagara?", "Hai mai mangiato tacos in Messico?", "Hai mai visitato la Patagonia?"],
-    ("viaggi", "Avventura outdoor"): ["Hai mai dormito in tenda?", "Hai fatto un trekking di più giorni?", "Hai mai scalato una montagna?", "Hai mai fatto rafting?", "Hai visto un'aurora boreale?"],
-    ("viaggi", "Crociere"): ["Hai mai fatto una crociera?", "Hai mai cenato al tavolo del capitano?", "Hai mai partecipato a un'escursione organizzata?", "Hai mai sofferto il mal di mare?", "Hai mai pernottato su una nave?"],
+    ("lavoro", "Tecnologia / IT"): ["Hai mai scritto codice?", "Sai usare il terminale?", "Hai installato un sistema operativo?", "Sai creare un sito web?", "Hai mai configurato un router?"],
+    ("lavoro", "Sanità e medicina"): ["Hai fatto un corso di primo soccorso?", "Sai fare la manovra di Heimlich?", "Sai misurare la pressione?", "Hai mai donato il sangue?", "Hai mai assistito qualcuno con un malore?"],
+    ("lavoro", "Istruzione e formazione"): ["Hai mai fatto da tutor?", "Hai tenuto una lezione in pubblico?", "Hai aiutato qualcuno a studiare?", "Hai mai preparato materiale didattico?", "Hai partecipato a un corso online?"],
+    ("lavoro", "Commercio e vendite"): ["Hai mai venduto qualcosa online?", "Hai gestito un punto vendita?", "Hai trattato con un cliente difficile?", "Sai negoziare un prezzo?", "Hai mai chiuso una vendita importante?"],
+    ("lavoro", "Turismo e ristorazione"): ["Hai mai lavorato in un hotel?", "Hai fatto la guida turistica?", "Hai mai servito ai tavoli?", "Sai preparare un cocktail classico?", "Hai mai accolto turisti stranieri?"],
+    ("lavoro", "Edilizia e artigianato"): ["Hai mai murato un buco?", "Sai usare un trapano?", "Hai mai ristrutturato una stanza?", "Sai costruire una libreria di legno?", "Hai mai sistemato un impianto idraulico?"],
+    ("lavoro", "Trasporti e logistica"): ["Hai mai guidato un furgone?", "Hai organizzato una spedizione internazionale?", "Sai usare un transpallet?", "Hai mai pianificato una rotta complessa?", "Hai mai consegnato pacchi?"],
+    ("lavoro", "Finanza e amministrazione"): ["Hai mai compilato un bilancio?", "Sai leggere un estratto conto?", "Hai mai gestito un budget?", "Hai investito in borsa?", "Hai mai fatto la dichiarazione dei redditi?"],
+    ("lavoro", "Marketing e comunicazione"): ["Hai mai gestito un account social aziendale?", "Hai scritto un comunicato stampa?", "Hai mai pianificato una campagna pubblicitaria?", "Sai analizzare le metriche di un post?", "Hai mai parlato in pubblico al lavoro?"],
+    ("lavoro", "Arte, media e spettacolo"): ["Hai mai recitato in pubblico?", "Hai pubblicato qualcosa di tuo?", "Hai mai girato un cortometraggio?", "Hai partecipato a una mostra?", "Hai mai cantato dal vivo?"],
+    ("amore", "Relazioni di coppia"): ["Hai mai vissuto una relazione lunga?", "Hai festeggiato un anniversario importante?", "Hai mai litigato e fatto pace?", "Hai presentato il partner alla famiglia?", "Hai pianificato un futuro insieme?"],
+    ("amore", "Amicizia"): ["Hai un amico storico da almeno 10 anni?", "Hai organizzato una sorpresa per un amico?", "Hai aiutato un amico in difficoltà?", "Hai mai litigato con un amico?", "Hai un gruppo di amici stabile?"],
+    ("amore", "Famiglia"): ["Hai cucinato per i tuoi familiari?", "Hai organizzato una festa di famiglia?", "Hai vissuto con i nonni?", "Hai avuto cura di un parente?", "Hai un rito familiare ricorrente?"],
+    ("amore", "Appuntamenti"): ["Hai usato app di dating?", "Hai avuto un primo appuntamento al buio?", "Hai cucinato per un appuntamento?", "Hai chiesto qualcuno di uscire di persona?", "Hai pianificato un appuntamento creativo?"],
+    ("amore", "Convivenza"): ["Hai mai convissuto?", "Hai diviso le spese di casa?", "Hai organizzato un trasloco di coppia?", "Hai gestito un conflitto domestico?", "Hai adottato un animale insieme?"],
+    ("vita", "Cucina"): ["Hai cucinato la pasta fatta in casa?", "Sai impastare il pane?", "Hai preparato un dolce da zero?", "Hai cucinato un menù completo per ospiti?", "Sai usare il lievito madre?"],
+    ("vita", "Bricolage"): ["Hai montato un mobile IKEA?", "Sai usare un trapano?", "Hai dipinto una parete?", "Sai fare piccole riparazioni in casa?", "Hai costruito qualcosa da zero?"],
+    ("vita", "Giardinaggio"): ["Hai coltivato un orto?", "Sai potare una pianta?", "Hai un'erba aromatica sul balcone?", "Hai trapiantato un fiore?", "Sai riconoscere le malattie delle piante?"],
+    ("vita", "Lettura"): ["Hai letto più di 10 libri in un anno?", "Hai letto un classico russo?", "Hai partecipato a un club del libro?", "Hai letto un libro in lingua originale?", "Hai una libreria personale?"],
+    ("vita", "Mindfulness"): ["Hai meditato per 10 minuti?", "Hai fatto un ritiro di silenzio?", "Tieni un diario quotidiano?", "Hai fatto yoga?", "Pratichi la respirazione consapevole?"],
+    ("sport", "Sci"): ["Sai sciare?", "Hai sciato in fuoripista?", "Hai fatto una settimana bianca?", "Sai usare lo snowboard?", "Hai partecipato a una gara di sci?"],
+    ("sport", "Nuoto"): ["Sai nuotare?", "Hai fatto 1km in piscina?", "Sai fare lo stile farfalla?", "Hai nuotato in mare aperto?", "Hai partecipato a una gara di nuoto?"],
+    ("sport", "Calcio"): ["Giochi a calcio regolarmente?", "Hai segnato un gol da fuori area?", "Fai parte di una squadra?", "Hai vinto un torneo?", "Sai colpire di testa?"],
+    ("sport", "Ciclismo"): ["Hai fatto 50km in bici in un giorno?", "Sai aggiustare una camera d'aria?", "Hai una bici da corsa?", "Hai fatto cicloturismo?", "Hai partecipato a una granfondo?"],
+    ("sport", "Palestra"): ["Vai in palestra regolarmente?", "Sai fare 10 trazioni alla sbarra?", "Hai seguito un personal trainer?", "Sai fare uno squat con bilanciere?", "Hai partecipato a una gara di forza?"],
+    ("viaggi", "Europa"): ["Hai visitato Parigi?", "Hai fatto un interrail?", "Hai dormito in un ostello in Europa?", "Hai visitato più di 10 paesi europei?", "Hai guidato all'estero?"],
+    ("viaggi", "Asia"): ["Hai visitato il Giappone?", "Hai mangiato cibo di strada in Asia?", "Hai dormito in un tempio?", "Hai visitato un mercato notturno?", "Hai imparato parole di una lingua asiatica?"],
+    ("viaggi", "Americhe"): ["Hai visitato gli USA?", "Hai fatto un road trip americano?", "Hai visto le cascate del Niagara?", "Hai mangiato tacos in Messico?", "Hai visitato la Patagonia?"],
+    ("viaggi", "Avventura outdoor"): ["Hai dormito in tenda?", "Hai fatto un trekking di più giorni?", "Hai scalato una montagna?", "Hai fatto rafting?", "Hai visto un'aurora boreale?"],
+    ("viaggi", "Crociere"): ["Hai fatto una crociera?", "Hai cenato al tavolo del capitano?", "Hai partecipato a un'escursione organizzata?", "Hai sofferto il mal di mare?", "Hai pernottato su una nave?"],
 }
 
 

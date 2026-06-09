@@ -1,0 +1,38 @@
+{
+  "summary": "GDR v4 backend + frontend tested. 10/10 pytest passed after fixing one stale-response bug in PUT /api/me/profile. UI: register → /onboarding (5 steps) → /dashboard with new full-body avatar, settings gear, missions button, compact category pills, pie chart, narrow badges row — all verified. Settings → /credits ('CIAO') confirmed. /category-detail and /missions (2 tabs) navigate correctly. Actions hub contains no 'IA'/'AI' standalone words. Profile-based badges (introduced, strategist, athlete_seed, bookworm, globe_dreamer, creator) earned correctly. NOTE: had to restart Expo once because Metro served a stale bundle (CI mode, reloads disabled) showing the OLD dashboard.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/me/profile", "issue": "FIXED by testing agent: response was returning stale `badges` (empty) and stale `streak` because the local user dict was not merged with the `extra` patch before to_public_user(). DB was correct; only the response payload was stale. Frontend onboarding still worked because dashboard re-fetches via /me, but any UI relying on the PUT response for badges would have shown nothing. Fix: added `user.update(extra)` before returning."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gdr_v4.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Main agent: validate the backend fix to PUT /api/me/profile in server.py update_profile() — added `user.update(extra)` before `to_public_user(user)` so the response reflects newly-earned badges. Trivial change, semantics preserved.",
+    "Optional: same stale-response pattern exists for `update_avatar` (already correct), but worth double-checking submit_answer/complete_quest/suggest_question — they return AnswerResponse which doesn't include badges, so users don't see newly-earned badges until next /me call. Frontend re-fetches via useFocusEffect so it's acceptable.",
+    "Note: Expo Metro is running with CI=true (reloads disabled). After any frontend code change in this preview environment, `sudo supervisorctl restart expo` is required for the web bundle to pick up changes."
+  ],
+  "critical_code_review_comments": [
+    "themeProvider exposes 4 palettes correctly (violet_magenta, sunset_amber, forest_emerald, ocean_cyan). Theme switching only affects `palette` context — `colors` from `@/src/lib/theme` is static, so most screens won't visually change palette. This is acknowledged in the request notes ('full live theming would need a bigger refactor') — not a bug, just expected.",
+    "dashboard.tsx line 168-184: dashboard still has a 'Esci' (logout) action button alongside the new settings gear. The request mentions 'top-right SETTINGS gear icon (NOT logout)', which is satisfied (top-right is the gear). The 'Esci' button in the action row is a separate quick-logout shortcut and could be removed to fully match the spec (logout is now in /settings via 'Esci dall app'). Consider deleting `dashboard-logout-button` to avoid duplication."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (1-line fix in update_profile to merge extra into local user dict before returning)",
+    "/app/backend/tests/test_gdr_v4.py (new pytest suite, 10 tests)"
+  ],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% (all critical flows pass)"},
+  "seed_data_creation": "No persistent seed data; tests create throwaway users with random emails.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend & frontend both validated end-to-end. The Expo web preview requires `sudo supervisorctl restart expo` after each frontend change because Metro runs in CI mode. Test users use email pattern test_v4_<uuid>/ui_<uuid>@e.com with password 'secret123'. Lavoro subcategories are now the 10 new labels (DB was reseeded as expected — initial seed only runs if categories collection is empty). The PUT /api/me/profile response stale-badges bug was fixed; verify by registering a fresh user, calling PUT /api/me/profile with lifestyle=molto_attivo & hobbies=[lettura,viaggi,arte] & onboarding_done=true and confirming returned `badges` array includes introduced,strategist,athlete_seed,bookworm,globe_dreamer,creator.",
+  "rca_of_issue": "RCA — PUT /api/me/profile stale response: In server.py:update_profile(), the function (1) mutated local `user['profile']` and `user['onboarding_done']`, (2) called post_xp_update which RETURNS new badges/streak in `extra`, (3) persisted profile + extra to DB, then (4) called to_public_user(user). Step 4 used the local user dict which had NOT been merged with `extra`, so the response's `badges` and `streak` reflected the pre-update state. Fix: added `user.update(extra)` between persist and to_public_user. Reproduction: register fresh user → PUT /api/me/profile with full body & onboarding_done=true → response.badges is []; GET /me afterwards returns correct badges. After fix: both endpoints return correct badges."
+}

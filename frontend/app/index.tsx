@@ -15,8 +15,8 @@ export default function Index() {
           router.replace('/auth');
           return;
         }
-        await api.me();
-        router.replace('/dashboard');
+        const user = await api.me();
+        router.replace(user.onboarding_done ? '/dashboard' : '/onboarding');
       } catch {
         await api.logout();
         router.replace('/auth');
