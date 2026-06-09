@@ -1,0 +1,38 @@
+{
+  "summary": "GDR Personale v5 backend + frontend tested end-to-end. 8/8 pytest passed AFTER fixing one backend bug: avatar gender-preset never triggered because the condition used the just-set (post-patch) onboarding_done value instead of the pre-update one. Frontend: register → /onboarding (NOW 4 steps, 'Passo X di 4') → 16 hobbies present incl. fotografia/scrittura/tecnologia/animali/volontariato/bricolage/meditazione → 'Crea il personaggio' CTA on last step → /dashboard with NO logout button, 3 action buttons (Missioni / Badge w/count / Carta), 'Schedario' main CTA with library icon. /actions = diegetic Schedario screen with kicker '· ARCHIVIO PERSONALE ·', glyphs I/II/III, 'Registro delle esperienze' / 'Codice del Cronista' / 'Pergamene del Mentore'; tapping quiz folder routes to /quiz. /settings has 'Modifica scheda personaggio' entry → opens /onboarding in EDIT mode (title 'Modifica scheda', fields prefilled, last-step CTA 'Salva modifiche'). 7 categories incl. Cultura & Crescita, lavoro=12 subs incl. Imprenditoria + Pubblica amministrazione, cultura subs match spec exactly, profile PUT without goal works. Note: Metro CI mode required `sudo supervisorctl restart expo` to flush stale bundle before frontend tests passed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/me/profile", "issue": "FIXED by testing agent: gender->avatar auto-preset never fired in real onboarding flow. server.py L763 used `not onboarding_done` AFTER it had been popped from the request body (i.e. True when finishing onboarding), so the condition was always False. Switched to a snapshot of the pre-update value (`was_onboarded = bool(user.get('onboarding_done', False))`). After fix: f→pink+happy+smile, m→cyan+round, nb→violet+happy as specified."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gdr_v5.py",
+    "/app/test_reports/pytest/pytest_v5.xml"
+  ],
+  "action_items": [
+    "Validate the 1-line backend fix in server.py update_profile (use pre-update onboarding_done for the avatar preset gate). Trivial change, no behavior regression for already-onboarded users (they have onboarding_done=true so preset still won't apply, which matches spec: 'Solo se l'avatar è ancora al default' AND solo durante l'onboarding iniziale).",
+    "Heads-up: Metro is running with CI=true so reloads are disabled. After any frontend code change in this preview env, `sudo supervisorctl restart expo` is REQUIRED for the web bundle to refresh — otherwise you'll see the OLD UI (5 steps / 9 hobbies in our case)."
+  ],
+  "critical_code_review_comments": [
+    "server.py update_profile: the LLM-generated goal removal is fine — the field is still accepted in ProfileUpdate and only collected via the existing API for backward compat. Strategist badge correctly NOT awarded when goal is absent (verified in test_profile_without_goal_field_succeeds).",
+    "Avatar preset semantics: spec says 'Solo se l'avatar è ancora al default'. Current check is `avatar.get('bg') == DEFAULT_AVATAR['bg']` (violet). For 'nb' gender the preset KEEPS bg=violet (default) and only changes eyes→happy. This means a returning nb user who edits scheda will not retrigger the preset because the post-update `was_onboarded` gate prevents it — correct.",
+    "settings.tsx still has a `settings-exit` row (Esci dall'app). The spec request was to remove the LOGOUT icon from the DASHBOARD only — settings exit/logout is unchanged and correct."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (1 line, update_profile: was_onboarded snapshot before patch applied)",
+    "/app/backend/tests/test_gdr_v5.py (new pytest suite, 8 tests)"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% (all v5 acceptance criteria verified)"},
+  "seed_data_creation": "None persistent; tests use throwaway emails test_v5_<hex>@e.com / ui_v5*@e.com with password secret123.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend reseed worked: 7 cats, 55 subs, 275 questions. Test the avatar preset by registering a fresh user, then PUT /api/me/profile {gender:'f', onboarding_done:true} — response.avatar should be {bg:pink, eyes:happy, mouth:smile, ...}. The Expo web preview runs Metro in CI mode; restart with `sudo supervisorctl restart expo` after any frontend code change.",
+  "rca_of_issue": "RCA — avatar gender preset never applied: server.py:update_profile() pops onboarding_done from the patch into a local variable `onboarding_done` which represents the NEW desired state (True when finishing onboarding). The preset condition `if (not onboarding_done) and avatar.bg==default` therefore evaluated to False in the only realistic call path (frontend always sends onboarding_done=true when completing the wizard). Repro: register fresh user → PUT {gender:'f', onboarding_done:true} → avatar.bg stayed 'violet'. Fix: snapshot pre-update state into `was_onboarded = bool(user.get('onboarding_done', False))` and use that in the gate. Post-fix: gender='f' → bg='pink', gender='m' → bg='cyan', gender='nb' → bg='violet' with eyes='happy', all verified via pytest."
+}

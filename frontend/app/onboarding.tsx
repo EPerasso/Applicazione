@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView, TextInput, ActivityIndicator,
   KeyboardAvoidingView, Platform,
@@ -32,16 +32,18 @@ const HOBBIES = [
   { id: 'gaming', label: 'Gaming', icon: 'game-controller-outline' },
   { id: 'cucina', label: 'Cucina', icon: 'restaurant-outline' },
   { id: 'natura', label: 'Natura', icon: 'leaf-outline' },
-  { id: 'cinema', label: 'Cinema/Serie', icon: 'film-outline' },
+  { id: 'cinema', label: 'Cinema', icon: 'film-outline' },
+  { id: 'fotografia', label: 'Fotografia', icon: 'camera-outline' },
+  { id: 'scrittura', label: 'Scrittura', icon: 'create-outline' },
+  { id: 'tecnologia', label: 'Tecnologia', icon: 'hardware-chip-outline' },
+  { id: 'animali', label: 'Animali', icon: 'paw-outline' },
+  { id: 'volontariato', label: 'Volontariato', icon: 'people-outline' },
+  { id: 'bricolage', label: 'Bricolage', icon: 'hammer-outline' },
+  { id: 'meditazione', label: 'Meditazione', icon: 'flower-outline' },
 ];
 
-const GOALS = [
-  { id: 'crescita', label: 'Crescita personale', icon: 'trending-up' },
-  { id: 'fitness', label: 'Fitness & salute', icon: 'fitness' },
-  { id: 'relazioni', label: 'Relazioni', icon: 'heart' },
-  { id: 'lavoro', label: 'Carriera', icon: 'briefcase' },
-  { id: 'hobby', label: 'Nuovi hobby', icon: 'sparkles' },
-];
+// goals removed per spec — kept only for backward compat in API
+
 
 export default function Onboarding() {
   const router = useRouter();
@@ -51,11 +53,28 @@ export default function Onboarding() {
   const [gender, setGender] = useState<string>('');
   const [lifestyle, setLifestyle] = useState<string>('');
   const [hobbies, setHobbies] = useState<string[]>([]);
-  const [goal, setGoal] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isEdit, setIsEdit] = useState(false);
 
-  const STEPS = 5;
+  // Prefill if user already onboarded (edit mode)
+  useEffect(() => {
+    (async () => {
+      try {
+        const u = await api.me();
+        if (u.onboarding_done) {
+          setIsEdit(true);
+          if (u.profile.age) setAge(String(u.profile.age));
+          if (u.profile.height_cm) setHeight(String(u.profile.height_cm));
+          if (u.profile.gender) setGender(u.profile.gender);
+          if (u.profile.lifestyle) setLifestyle(u.profile.lifestyle);
+          if (u.profile.hobbies?.length) setHobbies(u.profile.hobbies);
+        }
+      } catch {}
+    })();
+  }, []);
+
+  const STEPS = 4;
   const progress = (step + 1) / STEPS;
 
   const toggleHobby = (h: string) => {
@@ -87,7 +106,6 @@ export default function Onboarding() {
       if (gender) patch.gender = gender;
       if (lifestyle) patch.lifestyle = lifestyle;
       if (hobbies.length > 0) patch.hobbies = hobbies;
-      if (goal) patch.goal = goal;
       await api.updateProfile(patch);
       router.replace('/dashboard');
     } catch (e: any) {
@@ -116,7 +134,7 @@ export default function Onboarding() {
                 <Ionicons name="chevron-back" size={22} color={colors.onSurface} />
               </Pressable>
             ) : <View style={{ width: 40 }} />}
-            <Text style={s.title}>Scheda Personaggio</Text>
+            <Text style={s.title}>{isEdit ? 'Modifica scheda' : 'Scheda Personaggio'}</Text>
             <Pressable testID="onboarding-skip" onPress={skipToHome}>
               <Text style={s.skip}>Salta</Text>
             </Pressable>
@@ -219,29 +237,6 @@ export default function Onboarding() {
                 </View>
               </View>
             )}
-            {step === 4 && (
-              <View>
-                <Text style={s.q}>Qual è il tuo obiettivo principale?</Text>
-                <Text style={s.help}>Sbloccherai il badge &quot;Stratega&quot;.</Text>
-                <View style={s.optGrid}>
-                  {GOALS.map((g) => (
-                    <Pressable
-                      key={g.id}
-                      testID={`onboarding-goal-${g.id}`}
-                      onPress={() => setGoal(g.id)}
-                      style={[s.optCard, goal === g.id && s.optCardActive]}
-                    >
-                      <Ionicons
-                        name={g.icon as any}
-                        size={18}
-                        color={goal === g.id ? colors.onBrandPrimary : colors.onSurface}
-                      />
-                      <Text style={[s.optText, goal === g.id && s.optTextActive]}>{g.label}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            )}
 
             {error && <Text style={s.error}>{error}</Text>}
           </ScrollView>
@@ -267,7 +262,7 @@ export default function Onboarding() {
                 ) : (
                   <>
                     <Text style={s.ctaText}>
-                      {step === STEPS - 1 ? 'Crea il personaggio' : 'Avanti'}
+                      {step === STEPS - 1 ? (isEdit ? 'Salva modifiche' : 'Crea il personaggio') : 'Avanti'}
                     </Text>
                     <Ionicons name="arrow-forward" size={20} color={colors.onBrandPrimary} />
                   </>

@@ -64,6 +64,21 @@ export default function Settings() {
           <Text style={[s.sectionTitle, { marginTop: spacing.xl }]}>Altro</Text>
 
           <Pressable
+            testID="settings-edit-profile"
+            onPress={() => router.push('/onboarding')}
+            style={({ pressed }) => [s.actionRow, pressed && { opacity: 0.85 }]}
+          >
+            <View style={[s.actionIcon, { backgroundColor: `${colors.brandPrimary}22` }]}>
+              <Ionicons name="person-circle-outline" size={22} color={colors.brandPrimary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.actionTitle}>Modifica scheda personaggio</Text>
+              <Text style={s.actionSub}>Aggiorna età, hobby e altro</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={22} color={colors.onSurfaceTertiary} />
+          </Pressable>
+
+          <Pressable
             testID="settings-credits"
             onPress={() => router.push('/credits')}
             style={({ pressed }) => [s.actionRow, pressed && { opacity: 0.85 }]}

@@ -166,20 +166,26 @@ export default function Dashboard() {
               )}
             </Pressable>
             <Pressable
+              testID="dashboard-badges-button"
+              onPress={() => {
+                // scroll to badges? For now, route to /share which highlights badges.
+                router.push('/share');
+              }}
+              style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.85 }]}
+            >
+              <Ionicons name="ribbon-outline" size={22} color={colors.accentWarm} />
+              <Text style={s.actionBtnText}>Badge</Text>
+              <View style={s.countBadge}>
+                <Text style={s.countBadgeText}>{user.badges.length}</Text>
+              </View>
+            </Pressable>
+            <Pressable
               testID="dashboard-share-button"
               onPress={() => router.push('/share')}
               style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.85 }]}
             >
               <Ionicons name="share-social-outline" size={22} color={colors.accent} />
               <Text style={s.actionBtnText}>Carta</Text>
-            </Pressable>
-            <Pressable
-              testID="dashboard-logout-button"
-              onPress={async () => { await api.logout(); router.replace('/auth'); }}
-              style={({ pressed }) => [s.actionBtn, pressed && { opacity: 0.85 }]}
-            >
-              <Ionicons name="log-out-outline" size={22} color={colors.onSurfaceTertiary} />
-              <Text style={s.actionBtnText}>Esci</Text>
             </Pressable>
           </View>
 
@@ -292,8 +298,8 @@ export default function Dashboard() {
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
             style={s.cta}
           >
-            <Ionicons name="flash" size={20} color={colors.onBrandPrimary} />
-            <Text style={s.ctaText}>Azioni</Text>
+            <Ionicons name="library" size={20} color={colors.onBrandPrimary} />
+            <Text style={s.ctaText}>Schedario</Text>
           </LinearGradient>
         </Pressable>
       </SafeAreaView>
