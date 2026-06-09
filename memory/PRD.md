@@ -1,23 +1,25 @@
-# GDR Personale — PRD (v5)
+# GDR Personale — PRD (v6)
 
 ## Concept
-Personal RPG-style "experience tracker" in Italian. Risponde a "Hai fatto questa esperienza?" tra 7 categorie ricche. SÌ → +15 XP & +1 esperienza. NON ANCORA → 0 XP. Stats infinite.
+Personal RPG-style "experience tracker" in Italian. "Hai fatto questa esperienza?" tra 7 categorie. SÌ → +15 XP. Stats infinite. Avatar 3D animato, missioni dal mentore, badge sbloccabili, tema personalizzabile.
 
-## Pages
-1. /auth, 2. /onboarding (4 step), 3. /dashboard, 4. /avatar, 5. /settings (con Modifica scheda), 6. /credits ("CIAO"), 7. /missions, 8. /category-detail, 9. /share, 10. /actions (Schedario), 11. /quiz, 12. /suggest, 13. /inspire
+## v6 Highlights
+1. **Avatar 3D vero** via Three.js/expo-three: rotating low-poly character (sphere head, torso, arms, legs, hat 3D) con materiali standard + 3 luci. Mappato a config (skin+bg+hat).
+2. **Domande personalizzate (Smart)**: GET /api/questions/smart usa Claude Sonnet 4.6 + profilo utente (età, hobby, stile di vita) per generare domande uniche. Bottone "Domanda personalizzata" sopra V/F nel quiz. Smart questions sono scoped al creatore per evitare leak agli altri.
+3. **Cronologia in /category-detail**: 2 tab (Sottocategorie / Cronologia · N). Cronologia mostra tutte le domande risposte con pill sottocategoria.
 
-## Backend
-- JWT auth, MongoDB
-- 7 categorie pre-seedate × 55 sottocategorie × 275 domande
-- Categorie: Lavoro & Professione (12 sub), Amore & Relazioni (7), Vita Quotidiana (7), Sport & Movimento (8), Viaggi & Avventura (8), Cultura & Arte (7), Crescita Personale (6)
-- LLM: Anthropic Claude Sonnet 4.6 via Emergent LLM key per /api/inspire
-- Auto-preset avatar bg in base al gender alla prima onboarding (f→pink, m→cyan, nb→violet)
-- 16 badge totali con sblocco automatico
+## Stack
+- Backend: FastAPI + MongoDB. 7 categorie × 55 subs × 275 q + smart questions per-utente.
+- LLM: Emergent LLM Key + Anthropic Claude Sonnet 4.6.
+- Frontend: Expo SDK 54, expo-router, expo-gl + expo-three + three.js, react-native-svg, expo-haptics, expo-linear-gradient.
 
-## Frontend
-- Onboarding: 4 step (età, altezza, gender+lifestyle, hobbies con 16 opzioni). Edit mode preselezionato quando l'utente è già onboarded
-- Dashboard: avatar a corpo intero, settings gear top-right, niente icona Esci, action row = [Missioni (count) | Badge (count) | Carta], CTA principale = "Schedario" con icona library
-- Schedario (`/actions`): redesign diegetico — kicker "· ARCHIVIO PERSONALE ·", 3 cartelle archivio (I. Registro delle esperienze / II. Codice del Cronista / III. Pergamene del Mentore) con strip laterale colorata e copy in stile codex
-- Settings: Tema (4 palette), Modifica scheda personaggio, Crediti, Esci dall'app
-- ThemeProvider con 4 palette (Cosmo Viola, Tramonto, Bosco Smeraldo, Oceano) — selezione persistita
-- Nessun riferimento esplicito a "IA" nei testi user-facing
+## Features completed (v1→v6)
+- Auth JWT, onboarding 4 step, edit scheda da settings
+- 7 categorie + 55 subs + 275 domande + community add (+ icone)
+- Avatar 3D rotante + customization layered (5 slot)
+- Quest: accept/reject/complete + dedicated /missions screen
+- Streak giornaliera + 16 badge auto
+- Pie chart XP per categoria
+- Schedario diegetico (codex style)
+- 4 palette tema con persistenza
+- Filtro parole volgari, history per categoria, share carta personaggio

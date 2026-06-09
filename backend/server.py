@@ -508,13 +508,15 @@ async def suggest_subcategory(req: SuggestSubcategoryRequest, user=Depends(get_c
 @api_router.get("/questions/random", response_model=Question)
 async def random_question(subcategory_id: str, user=Depends(get_current_user)):
     answered = user.get("answered_question_ids", [])
+    # exclude smart questions generated for OTHER users so they don't leak
+    leak_filter = {"$or": [{"smart": {"$ne": True}}, {"suggested_by": user["id"]}]}
     q = await db.questions.find(
-        {"subcategory_id": subcategory_id, "approved": True, "id": {"$nin": answered}},
+        {"subcategory_id": subcategory_id, "approved": True, "id": {"$nin": answered}, **leak_filter},
         {"_id": 0, "id": 1, "category_id": 1, "subcategory_id": 1, "text": 1},
     ).to_list(1000)
     if not q:
         q = await db.questions.find(
-            {"subcategory_id": subcategory_id, "approved": True},
+            {"subcategory_id": subcategory_id, "approved": True, **leak_filter},
             {"_id": 0, "id": 1, "category_id": 1, "subcategory_id": 1, "text": 1},
         ).to_list(1000)
         if not q:

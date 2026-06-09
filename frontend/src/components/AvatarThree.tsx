@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { GLView } from 'expo-gl';
 import { Renderer } from 'expo-three';
@@ -24,6 +24,12 @@ type Props = { config: AvatarConfig; size?: number };
 
 export function AvatarThree({ config, size = 180 }: Props) {
   const animRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (animRef.current != null) cancelAnimationFrame(animRef.current);
+    };
+  }, []);
 
   return (
     <View style={{ width: size, height: size }} testID="avatar-3d">
