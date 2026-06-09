@@ -162,7 +162,10 @@ export const api = {
   async updateProfile(patch: Partial<UserPublic['profile']> & { onboarding_done?: boolean }): Promise<UserPublic> {
     return authedFetch('/me/profile', { method: 'PUT', body: JSON.stringify(patch) });
   },
-  async categoryTouched(category_id: string): Promise<{ category_id: string; subcategories: { id: string; label: string; is_default: boolean; answered: number }[] }> {
+  async categoryTouched(category_id: string): Promise<{ category_id: string; subcategories: { id: string; label: string; is_default: boolean; answered: number }[]; questions: { id: string; text: string; subcategory_id: string; subcategory_label: string }[] }> {
     return authedFetch(`/me/category/${encodeURIComponent(category_id)}/touched`);
+  },
+  async smartQuestion(subcategory_id: string): Promise<Question> {
+    return authedFetch(`/questions/smart?subcategory_id=${encodeURIComponent(subcategory_id)}`);
   },
 };

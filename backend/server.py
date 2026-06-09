@@ -790,28 +790,93 @@ async def update_profile(req: ProfileUpdate, user=Depends(get_current_user)):
 async def category_touched(category_id: str, user=Depends(get_current_user)):
     answered = user.get("answered_question_ids", [])
     if not answered:
-        return {"category_id": category_id, "subcategories": []}
-    # Look up questions answered, grouped by subcategory
+        return {"category_id": category_id, "subcategories": [], "questions": []}
     qs = await db.questions.find(
         {"id": {"$in": answered}, "category_id": category_id},
-        {"_id": 0, "subcategory_id": 1, "id": 1},
+        {"_id": 0, "subcategory_id": 1, "id": 1, "text": 1},
     ).to_list(2000)
     counts: dict = {}
     for q in qs:
         counts[q["subcategory_id"]] = counts.get(q["subcategory_id"], 0) + 1
-    if not counts:
-        return {"category_id": category_id, "subcategories": []}
-    subs = await db.subcategories.find(
-        {"id": {"$in": list(counts.keys())}},
-        {"_id": 0},
-    ).to_list(1000)
-    result = [
-        {"id": s["id"], "label": s["label"], "is_default": s.get("is_default", False),
-         "answered": counts[s["id"]]}
-        for s in subs
+    sub_labels: dict = {}
+    if counts:
+        subs = await db.subcategories.find(
+            {"id": {"$in": list(counts.keys())}}, {"_id": 0},
+        ).to_list(1000)
+        sub_labels = {s["id"]: s["label"] for s in subs}
+    result_subs = [
+        {"id": sid, "label": sub_labels.get(sid, "—"), "is_default": True,
+         "answered": cnt}
+        for sid, cnt in counts.items()
     ]
-    result.sort(key=lambda r: (-r["answered"], r["label"]))
-    return {"category_id": category_id, "subcategories": result}
+    result_subs.sort(key=lambda r: (-r["answered"], r["label"]))
+    # History (questions answered in this category)
+    questions = [
+        {"id": q["id"], "text": q["text"],
+         "subcategory_id": q["subcategory_id"],
+         "subcategory_label": sub_labels.get(q["subcategory_id"], "—")}
+        for q in qs
+    ]
+    return {"category_id": category_id, "subcategories": result_subs, "questions": questions}
+
+
+@api_router.get("/questions/smart")
+async def smart_question(subcategory_id: str, user=Depends(get_current_user)):
+    sub = await db.subcategories.find_one({"id": subcategory_id}, {"_id": 0})
+    if not sub:
+        raise HTTPException(status_code=404, detail="Sottocategoria non trovata")
+    cat = await db.categories.find_one({"id": sub["category_id"]}, {"_id": 0})
+    profile = user.get("profile") or {}
+    hobbies = ", ".join(profile.get("hobbies") or []) or "—"
+    age = profile.get("age") or "—"
+    lifestyle = profile.get("lifestyle") or "—"
+    system = (
+        "Sei un game designer di un'app GDR italiano. Crea UNA singola domanda "
+        "di esperienza nel formato 'Hai mai ...?' o 'Sai ...?', breve, concreta, "
+        "non offensiva. Rispondi SOLO in JSON: {\"text\":\"...\"} senza altro testo."
+    )
+    prompt = (
+        f"Categoria: {cat['label']}. Sottocategoria: {sub['label']}. "
+        f"Profilo utente: età {age}, stile di vita {lifestyle}, hobby [{hobbies}]. "
+        f"Crea una domanda personalizzata, originale (massimo 120 caratteri)."
+    )
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"smartq-{user['id']}-{uuid.uuid4().hex[:8]}",
+            system_message=system,
+        ).with_model("anthropic", "claude-sonnet-4-6")
+        response = await chat.send_message(UserMessage(text=prompt))
+        text = response if isinstance(response, str) else str(response)
+        match = _re.search(r"\{[^{}]*\}", text)
+        if match:
+            data = _json.loads(match.group(0))
+            q_text = (data.get("text") or "").strip()
+            if q_text and not has_profanity(q_text):
+                # Persist as ephemeral question (approved, suggested_by=user)
+                q_id = str(uuid.uuid4())
+                await db.questions.insert_one({
+                    "id": q_id,
+                    "category_id": sub["category_id"],
+                    "subcategory_id": subcategory_id,
+                    "text": q_text[:280],
+                    "approved": True,
+                    "suggested_by": user["id"],
+                    "smart": True,
+                    "created_at": now_iso(),
+                })
+                return {"id": q_id, "category_id": sub["category_id"],
+                        "subcategory_id": subcategory_id, "text": q_text[:280]}
+    except Exception as e:
+        logging.error(f"smart question err: {e}")
+    # Fallback to random
+    return await random_question(subcategory_id, user)
+
+
+# ========== CATEGORY DETAIL (subcategories user touched) ==========
+@api_router.get("/me/category/{category_id}/touched-legacy")
+async def category_touched_legacy(category_id: str, user=Depends(get_current_user)):
+    return await category_touched(category_id, user)
 
 
 # ========== SEED ==========

@@ -50,13 +50,13 @@ export default function QuizScreen() {
     await loadNext(s.id);
   };
 
-  const loadNext = async (subId: string) => {
+  const loadNext = async (subId: string, smart: boolean = false) => {
     setBusy(true);
     setResult(null);
     setDidIt(null);
     setError(null);
     try {
-      setQuestion(await api.randomQuestion(subId));
+      setQuestion(smart ? await api.smartQuestion(subId) : await api.randomQuestion(subId));
     } catch (e: any) {
       setError(e.message);
     } finally { setBusy(false); }
@@ -255,7 +255,24 @@ export default function QuizScreen() {
                 </LinearGradient>
               </Pressable>
             ) : (
-              <View style={s.vfRow}>
+              <View>
+                <Pressable
+                  testID="quiz-smart-button"
+                  onPress={() => sub && loadNext(sub.id, true)}
+                  style={({ pressed }) => [{
+                    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+                    gap: 6, paddingVertical: 10, borderRadius: radius.md,
+                    backgroundColor: colors.brandTertiary,
+                    borderWidth: 1, borderColor: colors.brandPrimary,
+                    marginBottom: spacing.sm,
+                  }, pressed && { opacity: 0.85 }]}
+                >
+                  <Ionicons name="sparkles" size={16} color={colors.brandPrimary} />
+                  <Text style={{ color: colors.brandPrimary, fontWeight: '700', fontSize: fontSize.sm }}>
+                    Domanda personalizzata
+                  </Text>
+                </Pressable>
+                <View style={s.vfRow}>
                 <Pressable
                   testID="quiz-no-button"
                   onPress={() => answer(false)}
@@ -272,6 +289,7 @@ export default function QuizScreen() {
                   <Ionicons name="checkmark" size={28} color="#FFFFFF" />
                   <Text style={s.vfText}>SÌ, FATTO</Text>
                 </Pressable>
+              </View>
               </View>
             )}
           </SafeAreaView>

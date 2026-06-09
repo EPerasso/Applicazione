@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { api, UserPublic, Category, BadgeMeta } from '@/src/lib/api';
 import { colors, spacing, radius, fontSize } from '@/src/lib/theme';
-import { Avatar } from '@/src/components/Avatar';
+import { AvatarThree } from '@/src/components/AvatarThree';
 import { PieChart } from '@/src/components/PieChart';
 
 function xpProgress(totalXp: number, level: number) {
@@ -114,7 +114,7 @@ export default function Dashboard() {
               style={StyleSheet.absoluteFill}
             />
             <View style={s.heroLeft}>
-              <Avatar config={user.avatar} size={130} fullBody />
+              <AvatarThree config={user.avatar} size={150} />
               <View style={s.editFab}>
                 <Ionicons name="pencil" size={12} color={colors.onBrandPrimary} />
               </View>
