@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { api, Category, Subcategory } from '@/src/lib/api';
 import { colors, spacing, radius, fontSize } from '@/src/lib/theme';
 import { AddItemModal } from '@/src/components/AddItemModal';
+import { SearchBar } from '@/src/components/SearchBar';
 
 type Step = 'category' | 'subcategory' | 'form';
 
@@ -26,6 +27,7 @@ export default function SuggestScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const loadCategories = useCallback(async () => {
     setLoadingList(true);
@@ -93,10 +95,20 @@ export default function SuggestScreen() {
               </View>
               <Text style={s.addText}>Nuova categoria</Text>
             </Pressable>
+            {cats.length > 4 && (
+              <SearchBar
+                testID="suggest-category-search"
+                value={search}
+                onChange={setSearch}
+                placeholder="Cerca categoria…"
+              />
+            )}
             {loadingList ? (
               <ActivityIndicator color={colors.brandPrimary} />
             ) : (
-              cats.map((c) => (
+              cats
+                .filter((c) => c.label.toLowerCase().includes(search.trim().toLowerCase()))
+                .map((c) => (
                 <Pressable
                   key={c.id}
                   testID={`suggest-category-${c.slug || c.id}`}
@@ -150,10 +162,20 @@ export default function SuggestScreen() {
               </View>
               <Text style={s.addText}>Nuova sottocategoria</Text>
             </Pressable>
+            {subs.length > 4 && (
+              <SearchBar
+                testID="suggest-sub-search"
+                value={search}
+                onChange={setSearch}
+                placeholder="Cerca sottocategoria…"
+              />
+            )}
             {loadingList ? (
               <ActivityIndicator color={colors.brandPrimary} />
             ) : (
-              subs.map((sb) => (
+              subs
+                .filter((sb) => sb.label.toLowerCase().includes(search.trim().toLowerCase()))
+                .map((sb) => (
                 <Pressable
                   key={sb.id}
                   testID={`suggest-sub-${sb.id}`}

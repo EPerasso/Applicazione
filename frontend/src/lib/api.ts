@@ -45,7 +45,14 @@ export type UserPublic = {
   level: number;
   stats: Record<string, { experiences?: number; answered?: number; xp?: number }>;
   quests: Quest[];
+  avatar: { bg?: string; skin?: string; eyes?: string; mouth?: string; hat?: string };
+  streak: { current: number; best: number; last_active_date: string | null };
+  badges: string[];
 };
+
+export type AvatarOption = { id: string; label: string; color?: string; level: number };
+export type AvatarOptions = Record<'bg' | 'skin' | 'eyes' | 'mouth' | 'hat', AvatarOption[]>;
+export type BadgeMeta = { id: string; label: string; description: string; icon: string };
 
 export type AnswerResponse = {
   xp_gained: number;
@@ -136,5 +143,10 @@ export const api = {
   },
   async deleteQuest(quest_id: string) {
     return authedFetch(`/quests/${encodeURIComponent(quest_id)}`, { method: 'DELETE' });
+  },
+  async avatarOptions(): Promise<AvatarOptions> { return authedFetch('/avatar-options'); },
+  async badgesCatalog(): Promise<BadgeMeta[]> { return authedFetch('/badges'); },
+  async updateAvatar(patch: Partial<UserPublic['avatar']>): Promise<UserPublic> {
+    return authedFetch('/me/avatar', { method: 'PUT', body: JSON.stringify(patch) });
   },
 };

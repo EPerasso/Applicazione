@@ -6,8 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { api, UserPublic, Category, Quest } from '@/src/lib/api';
+import { api, UserPublic, Category, Quest, BadgeMeta } from '@/src/lib/api';
 import { colors, spacing, radius, fontSize } from '@/src/lib/theme';
+import { Avatar } from '@/src/components/Avatar';
 
 function xpProgress(totalXp: number, level: number) {
   let consumed = 0;
@@ -21,15 +22,17 @@ export default function Dashboard() {
   const router = useRouter();
   const [user, setUser] = useState<UserPublic | null>(null);
   const [cats, setCats] = useState<Category[]>([]);
+  const [badgesMeta, setBadgesMeta] = useState<BadgeMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [completing, setCompleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [u, c] = await Promise.all([api.me(), api.categories()]);
+      const [u, c, b] = await Promise.all([api.me(), api.categories(), api.badgesCatalog()]);
       setUser(u);
       setCats(c);
+      setBadgesMeta(b);
     } catch {
       router.replace('/auth');
     } finally {
@@ -92,13 +95,26 @@ export default function Dashboard() {
               <Text style={styles.hello}>Ciao avventuriero,</Text>
               <Text style={styles.name} testID="dashboard-user-name">{user.name}</Text>
             </View>
-            <Pressable testID="dashboard-logout-button" onPress={logout} style={styles.iconBtn}>
-              <Ionicons name="log-out-outline" size={22} color={colors.onSurfaceTertiary} />
-            </Pressable>
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <Pressable
+                testID="dashboard-share-button"
+                onPress={() => router.push('/share')}
+                style={styles.iconBtn}
+              >
+                <Ionicons name="share-social-outline" size={22} color={colors.onSurfaceTertiary} />
+              </Pressable>
+              <Pressable testID="dashboard-logout-button" onPress={logout} style={styles.iconBtn}>
+                <Ionicons name="log-out-outline" size={22} color={colors.onSurfaceTertiary} />
+              </Pressable>
+            </View>
           </View>
 
           {/* Hero Card with gradient */}
-          <View style={styles.heroCard} testID="dashboard-hero-card">
+          <Pressable
+            testID="dashboard-hero-card"
+            onPress={() => router.push('/avatar')}
+            style={({ pressed }) => [styles.heroCard, pressed && { opacity: 0.95 }]}
+          >
             <LinearGradient
               colors={colors.gradientHero}
               start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
@@ -106,11 +122,9 @@ export default function Dashboard() {
             />
             <View style={styles.heroRow}>
               <View style={styles.avatarBox}>
-                <View style={styles.avatarCircle}>
-                  <Ionicons name="sparkles" size={48} color="#FFFFFF" />
-                </View>
-                <View style={styles.betaBadge}>
-                  <Text style={styles.betaText}>BETA</Text>
+                <Avatar config={user.avatar} size={96} />
+                <View style={styles.editBadge}>
+                  <Ionicons name="pencil" size={12} color={colors.onBrandPrimary} />
                 </View>
               </View>
               <View style={styles.heroInfo}>
@@ -118,6 +132,12 @@ export default function Dashboard() {
                 <Text style={styles.heroLevel} testID="dashboard-level">{user.level}</Text>
                 <Text style={styles.heroXp} testID="dashboard-total-xp">{user.total_xp} XP totali</Text>
               </View>
+              {user.streak.current > 0 && (
+                <View style={styles.streakPill} testID="dashboard-streak">
+                  <Ionicons name="flame" size={14} color="#FFFFFF" />
+                  <Text style={styles.streakText}>{user.streak.current}</Text>
+                </View>
+              )}
             </View>
             <View style={styles.heroFooter}>
               <View style={styles.xpBarTrack}>
@@ -127,7 +147,7 @@ export default function Dashboard() {
                 {progress.inLevel}/{progress.needed} verso Liv. {user.level + 1}
               </Text>
             </View>
-          </View>
+          </Pressable>
 
           {/* Quick stats */}
           <View style={styles.quickRow}>
@@ -144,6 +164,46 @@ export default function Dashboard() {
               <Text style={styles.quickLabel}>Completate</Text>
             </View>
           </View>
+
+          {/* Badges row */}
+          {badgesMeta.length > 0 && (
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Badge</Text>
+              <Text style={styles.sectionMeta}>{user.badges.length}/{badgesMeta.length}</Text>
+            </View>
+          )}
+          {badgesMeta.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.badgesScroll}
+              style={{ marginBottom: spacing.lg, maxHeight: 110 }}
+              testID="dashboard-badges-row"
+            >
+              {badgesMeta.map((b) => {
+                const earned = user.badges.includes(b.id);
+                return (
+                  <View
+                    key={b.id}
+                    style={[styles.badgeCard, earned ? styles.badgeEarned : styles.badgeLocked]}
+                    testID={`dashboard-badge-${b.id}`}
+                  >
+                    <Ionicons
+                      name={b.icon as any}
+                      size={22}
+                      color={earned ? colors.brandPrimary : colors.onSurfaceTertiary}
+                    />
+                    <Text
+                      style={[styles.badgeName, earned && { color: colors.brandPrimary }]}
+                      numberOfLines={2}
+                    >
+                      {b.label}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          )}
 
           {/* Missions section */}
           <View style={styles.sectionHeader}>
@@ -278,18 +338,21 @@ const styles = StyleSheet.create({
   },
   heroRow: { flexDirection: 'row', alignItems: 'center' },
   avatarBox: { position: 'relative', marginRight: spacing.lg },
-  avatarCircle: {
-    width: 88, height: 88, borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+  editBadge: {
+    position: 'absolute', bottom: -2, right: -2,
+    width: 26, height: 26, borderRadius: 13,
+    backgroundColor: colors.brandPrimary,
     alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)',
+    borderWidth: 2, borderColor: '#0E0C1A',
   },
-  betaBadge: {
-    position: 'absolute', top: -6, right: -6,
-    backgroundColor: '#1A0F2E', paddingHorizontal: spacing.sm, paddingVertical: 2,
-    borderRadius: radius.sm, borderWidth: 1, borderColor: colors.brandPrimary,
+  streakPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    paddingHorizontal: spacing.sm, paddingVertical: 4,
+    borderRadius: radius.pill,
+    alignSelf: 'flex-start',
   },
-  betaText: { color: colors.brandPrimary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  streakText: { color: '#FFFFFF', fontSize: fontSize.sm, fontWeight: '800' },
   heroInfo: { flex: 1 },
   heroLabel: { color: 'rgba(255,255,255,0.75)', fontSize: 11, letterSpacing: 1.5, fontWeight: '700' },
   heroLevel: { color: '#FFFFFF', fontSize: 44, fontWeight: '800', lineHeight: 48 },
@@ -313,6 +376,26 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: colors.onSurfaceSecondary, fontSize: fontSize.sm,
     fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase',
+  },
+  sectionMeta: { color: colors.onSurfaceTertiary, fontSize: fontSize.sm, fontWeight: '700' },
+  badgesScroll: { gap: spacing.sm, paddingHorizontal: 0 },
+  badgeCard: {
+    width: 92, height: 92, borderRadius: radius.md,
+    padding: spacing.sm, alignItems: 'center', justifyContent: 'center',
+    gap: 4, borderWidth: 1.5, marginRight: spacing.sm,
+  },
+  badgeEarned: {
+    backgroundColor: colors.brandTertiary,
+    borderColor: colors.brandPrimary,
+  },
+  badgeLocked: {
+    backgroundColor: colors.surfaceSecondary,
+    borderColor: colors.border,
+    opacity: 0.6,
+  },
+  badgeName: {
+    color: colors.onSurfaceTertiary, fontSize: 11,
+    fontWeight: '700', textAlign: 'center',
   },
   emptyMissions: {
     backgroundColor: colors.surfaceSecondary,

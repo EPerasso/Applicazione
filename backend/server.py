@@ -85,6 +85,9 @@ class UserPublic(BaseModel):
     level: int
     stats: dict
     quests: List[Quest] = []
+    avatar: dict = {}
+    streak: dict = {}
+    badges: List[str] = []
 
 
 class RegisterRequest(BaseModel):
@@ -184,6 +187,9 @@ def to_public_user(user_doc: dict) -> UserPublic:
         level=level_for_xp(total_xp),
         stats=user_doc.get("stats", {}),
         quests=[Quest(**q) for q in user_doc.get("quests", [])],
+        avatar=user_doc.get("avatar", DEFAULT_AVATAR),
+        streak=user_doc.get("streak", {"current": 0, "best": 0, "last_active_date": None}),
+        badges=user_doc.get("badges", []),
     )
 
 
@@ -212,6 +218,154 @@ def has_profanity(text: str) -> bool:
     return False
 
 
+# ========== AVATAR / STREAK / BADGES ==========
+AVATAR_OPTIONS = {
+    "bg": [
+        {"id": "violet", "label": "Viola", "color": "#7C3AED", "level": 1},
+        {"id": "pink", "label": "Rosa", "color": "#EC4899", "level": 1},
+        {"id": "cyan", "label": "Ciano", "color": "#22D3EE", "level": 3},
+        {"id": "amber", "label": "Ambra", "color": "#F59E0B", "level": 3},
+        {"id": "emerald", "label": "Smeraldo", "color": "#10B981", "level": 5},
+        {"id": "ruby", "label": "Rubino", "color": "#F43F5E", "level": 10},
+        {"id": "midnight", "label": "Mezzanotte", "color": "#312E81", "level": 15},
+        {"id": "gold", "label": "Oro", "color": "#FBBF24", "level": 20},
+    ],
+    "skin": [
+        {"id": "fair", "label": "Chiara", "color": "#FDE5C8", "level": 1},
+        {"id": "medium", "label": "Media", "color": "#E8B594", "level": 1},
+        {"id": "tan", "label": "Olivastra", "color": "#C68863", "level": 1},
+        {"id": "brown", "label": "Bruna", "color": "#8D5A3C", "level": 1},
+        {"id": "dark", "label": "Scura", "color": "#5D3A22", "level": 1},
+        {"id": "ghost", "label": "Spettro", "color": "#E0DEF7", "level": 10},
+        {"id": "ember", "label": "Brace", "color": "#FF7847", "level": 15},
+        {"id": "frost", "label": "Glaciale", "color": "#A5F3FC", "level": 20},
+    ],
+    "eyes": [
+        {"id": "round", "label": "Tondi", "level": 1},
+        {"id": "dots", "label": "Puntini", "level": 1},
+        {"id": "happy", "label": "Felici", "level": 3},
+        {"id": "sleepy", "label": "Assonnati", "level": 5},
+        {"id": "wink", "label": "Strizzato", "level": 7},
+        {"id": "star", "label": "Stelle", "level": 10},
+        {"id": "heart", "label": "Cuori", "level": 15},
+        {"id": "fire", "label": "Fuoco", "level": 25},
+    ],
+    "mouth": [
+        {"id": "smile", "label": "Sorriso", "level": 1},
+        {"id": "neutral", "label": "Neutro", "level": 1},
+        {"id": "open", "label": "Aperto", "level": 3},
+        {"id": "smirk", "label": "Sornione", "level": 5},
+        {"id": "tongue", "label": "Linguaccia", "level": 10},
+        {"id": "fang", "label": "Zanne", "level": 15},
+    ],
+    "hat": [
+        {"id": "none", "label": "Nessuno", "level": 1},
+        {"id": "beanie", "label": "Berretto", "level": 3},
+        {"id": "cap", "label": "Cappellino", "level": 5},
+        {"id": "headband", "label": "Fascia", "level": 7},
+        {"id": "wizard", "label": "Mago", "level": 10},
+        {"id": "horns", "label": "Corna", "level": 15},
+        {"id": "crown", "label": "Corona", "level": 20},
+    ],
+}
+
+DEFAULT_AVATAR = {
+    "bg": "violet", "skin": "medium", "eyes": "round", "mouth": "smile", "hat": "none",
+}
+
+BADGES = [
+    {"id": "first_step", "label": "Primo passo", "description": "La tua prima esperienza", "icon": "footsteps"},
+    {"id": "explorer_10", "label": "Esploratore", "description": "10 esperienze fatte", "icon": "compass"},
+    {"id": "veteran_50", "label": "Veterano", "description": "50 esperienze fatte", "icon": "shield"},
+    {"id": "legend_100", "label": "Leggenda", "description": "100 esperienze fatte", "icon": "ribbon"},
+    {"id": "streak_3", "label": "In fiamme", "description": "Streak di 3 giorni", "icon": "flame"},
+    {"id": "streak_7", "label": "Settimana di fuoco", "description": "Streak di 7 giorni", "icon": "bonfire"},
+    {"id": "streak_30", "label": "Inarrestabile", "description": "Streak di 30 giorni", "icon": "rocket"},
+    {"id": "contributor", "label": "Contributore", "description": "Prima domanda suggerita", "icon": "create"},
+    {"id": "questgiver", "label": "Crociato", "description": "Prima missione completata", "icon": "trophy"},
+    {"id": "polymath", "label": "Polimata", "description": "Almeno 1 esperienza in ogni categoria di default", "icon": "library"},
+]
+
+
+def _today_iso() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def update_streak(user_doc: dict) -> dict:
+    """Update streak based on today's activity. Returns the new streak dict."""
+    streak = user_doc.get("streak") or {"current": 0, "best": 0, "last_active_date": None}
+    today = _today_iso()
+    last = streak.get("last_active_date")
+    if last == today:
+        return streak
+    if last:
+        try:
+            last_d = datetime.fromisoformat(last).date()
+            today_d = datetime.fromisoformat(today).date()
+            delta = (today_d - last_d).days
+        except Exception:
+            delta = 999
+        if delta == 1:
+            streak["current"] = streak.get("current", 0) + 1
+        else:
+            streak["current"] = 1
+    else:
+        streak["current"] = 1
+    streak["best"] = max(streak.get("best", 0), streak["current"])
+    streak["last_active_date"] = today
+    return streak
+
+
+async def _default_category_ids() -> set:
+    cats = await db.categories.find({"is_default": True}, {"_id": 0, "id": 1}).to_list(100)
+    return {c["id"] for c in cats}
+
+
+def evaluate_badges(badges: list, *, total_experiences: int, streak: dict,
+                    suggested_count: int, completed_quests: int,
+                    cats_with_xp: set, default_cat_ids: set) -> list:
+    """Return the updated badge list (with any newly earned slugs appended)."""
+    earned = set(badges or [])
+    rules = [
+        ("first_step", total_experiences >= 1),
+        ("explorer_10", total_experiences >= 10),
+        ("veteran_50", total_experiences >= 50),
+        ("legend_100", total_experiences >= 100),
+        ("streak_3", streak.get("current", 0) >= 3 or streak.get("best", 0) >= 3),
+        ("streak_7", streak.get("current", 0) >= 7 or streak.get("best", 0) >= 7),
+        ("streak_30", streak.get("current", 0) >= 30 or streak.get("best", 0) >= 30),
+        ("contributor", suggested_count >= 1),
+        ("questgiver", completed_quests >= 1),
+        ("polymath", default_cat_ids and default_cat_ids.issubset(cats_with_xp)),
+    ]
+    for slug, cond in rules:
+        if cond:
+            earned.add(slug)
+    return list(earned)
+
+
+async def post_xp_update(user_doc: dict, stats: dict, *, did_complete_quest: bool = False) -> dict:
+    """Compute streak + badges + persist them. Returns updated patch fields."""
+    streak = update_streak(user_doc)
+    total_experiences = sum(s.get("experiences", 0) for s in stats.values())
+    cats_with_xp = {cid for cid, s in stats.items() if s.get("xp", 0) > 0 and cid != "_generic"}
+    default_cat_ids = await _default_category_ids()
+    suggested_count = await db.questions.count_documents({"suggested_by": user_doc["id"]})
+    completed_quests = sum(1 for q in user_doc.get("quests", []) if q.get("status") == "completed")
+    if did_complete_quest:
+        completed_quests = max(completed_quests, 1)
+    badges = evaluate_badges(
+        user_doc.get("badges", []),
+        total_experiences=total_experiences,
+        streak=streak,
+        suggested_count=suggested_count,
+        completed_quests=completed_quests,
+        cats_with_xp=cats_with_xp,
+        default_cat_ids=default_cat_ids,
+    )
+    return {"streak": streak, "badges": badges}
+
+
 def slugify(s: str) -> str:
     s = s.lower().strip()
     s = _re.sub(r"[^a-z0-9]+", "-", s)
@@ -231,9 +385,12 @@ async def register(req: RegisterRequest):
         "email": req.email.lower(),
         "name": (req.name or "").strip() or "Avventuriero",
         "password_hash": hash_password(req.password),
-        "stats": {},  # populated per category on the fly
+        "stats": {},
         "answered_question_ids": [],
         "quests": [],
+        "avatar": DEFAULT_AVATAR.copy(),
+        "streak": {"current": 0, "best": 0, "last_active_date": None},
+        "badges": [],
         "created_at": now_iso(),
     }
     await db.users.insert_one(user_doc)
@@ -360,9 +517,10 @@ async def submit_answer(req: AnswerRequest, user=Depends(get_current_user)):
     answered_ids = user.get("answered_question_ids", [])
     if req.question_id not in answered_ids:
         answered_ids.append(req.question_id)
+    extra = await post_xp_update(user, stats)
     await db.users.update_one(
         {"id": user["id"]},
-        {"$set": {"stats": stats, "answered_question_ids": answered_ids}},
+        {"$set": {"stats": stats, "answered_question_ids": answered_ids, **extra}},
     )
     total_xp = sum(s.get("xp", 0) for s in stats.values())
     return AnswerResponse(
@@ -398,7 +556,8 @@ async def suggest_question(req: SuggestQuestionRequest, user=Depends(get_current
     cat_stat = stats.get(req.category_id, {"experiences": 0, "answered": 0, "xp": 0})
     cat_stat["xp"] = cat_stat.get("xp", 0) + 25
     stats[req.category_id] = cat_stat
-    await db.users.update_one({"id": user["id"]}, {"$set": {"stats": stats}})
+    extra = await post_xp_update(user, stats)
+    await db.users.update_one({"id": user["id"]}, {"$set": {"stats": stats, **extra}})
     return GenericResponse(success=True, message="Domanda aggiunta! +25 XP", id=q_id)
 
 
@@ -489,9 +648,10 @@ async def complete_quest(quest_id: str, user=Depends(get_current_user)):
         cat_stat = stats.get("_generic", {"experiences": 0, "answered": 0, "xp": 0})
         cat_stat["xp"] = cat_stat.get("xp", 0) + xp
         stats["_generic"] = cat_stat
+    extra = await post_xp_update(user, stats, did_complete_quest=True)
     await db.users.update_one(
         {"id": user["id"]},
-        {"$set": {"quests": quests, "stats": stats}},
+        {"$set": {"quests": quests, "stats": stats, **extra}},
     )
     total_xp = sum(s.get("xp", 0) for s in stats.values())
     return AnswerResponse(xp_gained=xp, new_total_xp=total_xp, new_level=level_for_xp(total_xp))
@@ -502,6 +662,47 @@ async def remove_quest(quest_id: str, user=Depends(get_current_user)):
     quests = [q for q in user.get("quests", []) if q["id"] != quest_id]
     await db.users.update_one({"id": user["id"]}, {"$set": {"quests": quests}})
     return GenericResponse(success=True, message="Missione rimossa")
+
+
+# ========== AVATAR / BADGES META ==========
+class AvatarUpdate(BaseModel):
+    bg: Optional[str] = None
+    skin: Optional[str] = None
+    eyes: Optional[str] = None
+    mouth: Optional[str] = None
+    hat: Optional[str] = None
+
+
+@api_router.get("/avatar-options")
+async def avatar_options():
+    return AVATAR_OPTIONS
+
+
+@api_router.get("/badges")
+async def badges_catalog():
+    return BADGES
+
+
+@api_router.put("/me/avatar", response_model=UserPublic)
+async def update_avatar(req: AvatarUpdate, user=Depends(get_current_user)):
+    total_xp = sum(s.get("xp", 0) for s in user.get("stats", {}).values())
+    user_level = level_for_xp(total_xp)
+    current = user.get("avatar", DEFAULT_AVATAR.copy())
+    patch = req.model_dump(exclude_none=True)
+    for slot, value in patch.items():
+        options = AVATAR_OPTIONS.get(slot, [])
+        match = next((o for o in options if o["id"] == value), None)
+        if not match:
+            raise HTTPException(status_code=400, detail=f"Opzione {slot} non valida")
+        if user_level < match["level"]:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Sblocca '{match['label']}' al livello {match['level']}",
+            )
+        current[slot] = value
+    await db.users.update_one({"id": user["id"]}, {"$set": {"avatar": current}})
+    user["avatar"] = current
+    return to_public_user(user)
 
 
 # ========== SEED ==========

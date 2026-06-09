@@ -9,6 +9,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { api, Question, Category, Subcategory, AnswerResponse } from '@/src/lib/api';
 import { colors, spacing, radius, fontSize } from '@/src/lib/theme';
+import { SearchBar } from '@/src/components/SearchBar';
 
 type Step = 'category' | 'subcategory' | 'play';
 
@@ -26,6 +27,7 @@ export default function QuizScreen() {
   const [didIt, setDidIt] = useState<boolean | null>(null);
   const [counter, setCounter] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const loadCategories = useCallback(async () => {
     setLoadingList(true);
@@ -87,13 +89,26 @@ export default function QuizScreen() {
 
   // CATEGORY
   if (step === 'category') {
+    const filtered = cats.filter((c) =>
+      c.label.toLowerCase().includes(search.trim().toLowerCase())
+    );
     return (
       <Frame title="Esperienze" onBack={goBack} testID="quiz-screen">
         <Text style={s.subtitle}>Scegli una categoria</Text>
+        {cats.length > 4 && (
+          <SearchBar
+            testID="quiz-category-search"
+            value={search}
+            onChange={setSearch}
+            placeholder="Cerca categoria…"
+          />
+        )}
         {loadingList ? (
           <ActivityIndicator color={colors.brandPrimary} />
+        ) : filtered.length === 0 ? (
+          <Text style={s.empty}>Nessuna categoria trovata.</Text>
         ) : (
-          cats.map((c) => (
+          filtered.map((c) => (
             <Pressable
               key={c.id}
               testID={`quiz-category-${c.slug || c.id}`}
@@ -114,15 +129,26 @@ export default function QuizScreen() {
 
   // SUBCATEGORY
   if (step === 'subcategory') {
+    const filtered = subs.filter((sb) =>
+      sb.label.toLowerCase().includes(search.trim().toLowerCase())
+    );
     return (
       <Frame title={cat?.label || ''} onBack={goBack} testID="quiz-sub-screen">
         <Text style={s.subtitle}>Scegli una sottocategoria</Text>
+        {subs.length > 4 && (
+          <SearchBar
+            testID="quiz-sub-search"
+            value={search}
+            onChange={setSearch}
+            placeholder="Cerca sottocategoria…"
+          />
+        )}
         {loadingList ? (
           <ActivityIndicator color={colors.brandPrimary} />
-        ) : subs.length === 0 ? (
-          <Text style={s.empty}>Nessuna sottocategoria.</Text>
+        ) : filtered.length === 0 ? (
+          <Text style={s.empty}>Nessuna sottocategoria trovata.</Text>
         ) : (
-          subs.map((sb) => (
+          filtered.map((sb) => (
             <Pressable
               key={sb.id}
               testID={`quiz-sub-${sb.id}`}

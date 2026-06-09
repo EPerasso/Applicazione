@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api, Category } from '@/src/lib/api';
 import { colors, spacing, radius, fontSize } from '@/src/lib/theme';
+import { SearchBar } from '@/src/components/SearchBar';
 
 type RawQuest = { title: string; description: string; xp: number };
 type ItemState = 'pending' | 'accepted' | 'rejected';
@@ -20,6 +21,7 @@ export default function InspireScreen() {
   const [states, setStates] = useState<ItemState[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [acceptingIdx, setAcceptingIdx] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
 
   const loadCategories = useCallback(async () => {
     try { setCats(await api.categories()); } finally { setLoading(false); }
@@ -66,10 +68,20 @@ export default function InspireScreen() {
           </View>
           <ScrollView contentContainerStyle={s.body}>
             <Text style={s.subtitle}>L&apos;IA proporrà missioni per te. Accettale per inserirle nella dashboard.</Text>
+            {cats.length > 4 && (
+              <SearchBar
+                testID="inspire-category-search"
+                value={search}
+                onChange={setSearch}
+                placeholder="Cerca categoria…"
+              />
+            )}
             {loading ? (
               <ActivityIndicator color={colors.brandPrimary} />
             ) : (
-              cats.map((c) => (
+              cats
+                .filter((c) => c.label.toLowerCase().includes(search.trim().toLowerCase()))
+                .map((c) => (
                 <Pressable
                   key={c.id}
                   testID={`inspire-category-${c.slug || c.id}`}
