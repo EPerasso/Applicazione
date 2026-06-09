@@ -1,0 +1,181 @@
+{
+  "app_name": "GDR Personale",
+  "personality": "7 Dark-First Utility",
+  "personality_one_liner": "A dark, mature command-center where personal life goals feel like an immersive, high-stakes RPG without the childish game aesthetics.",
+  "color": {
+    "surface": "#0D0E11",
+    "onSurface": "#F3F4F6",
+    "surfaceSecondary": "#1A1C23",
+    "onSurfaceSecondary": "#D1D5DB",
+    "surfaceTertiary": "#252830",
+    "onSurfaceTertiary": "#9CA3AF",
+    "surfaceInverse": "#FFFFFF",
+    "onSurfaceInverse": "#0D0E11",
+    "brand": "#FFB020",
+    "brandPrimary": "#FFB020",
+    "onBrandPrimary": "#1A1000",
+    "brandSecondary": "#F57C00",
+    "onBrandSecondary": "#FFFFFF",
+    "brandTertiary": "#3B2A10",
+    "onBrandTertiary": "#FFDCA8",
+    "success": "#10B981",
+    "onSuccess": "#022C1E",
+    "warning": "#F59E0B",
+    "onWarning": "#451A03",
+    "error": "#EF4444",
+    "onError": "#450A0A",
+    "border": "#2D313A",
+    "borderStrong": "#4B5563",
+    "divider": "#1F232B"
+  },
+  "typography": {
+    "displayFontFamily": "Rajdhani",
+    "textFontFamily": "Satoshi",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24,
+      "3xl": 32
+    }
+  },
+  "spacing": {
+    "rule": "Generous touch targets and distinct module stacking. Padding isolates metrics and cards cleanly. Use bottom padding for sticky CTAs.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 6,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": 0,
+  "navigation": "stack_only",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": false,
+    "do's": [
+      "Keep surfaces solid and tonal to ensure high contrast for live stats and metrics.",
+      "Use subtle gradient fills on progress bars, not glass effects."
+    ],
+    "dont's": [
+      "Avoid blur, as it softens the utilitarian and tactical 'command center' feel."
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Auth",
+      "purpose": "A simple, atmospheric entry point for the player to enter their RPG journey.",
+      "states": {
+        "loading": "Spinner on login button",
+        "empty": "N/A",
+        "error": "Inline red text below input fields"
+      },
+      "layout": "Full screen dark geometric background image covered by a dark gradient scrim (top to bottom). Large 'GDR Personale' Rajdhani title at the top center. Single column form for email and password. Sticky primary CTA 'Entra nel GDR' at the bottom."
+    },
+    {
+      "name": "Dashboard (Pagina Principale)",
+      "purpose": "RPG Stats overview showing avatar, overall level, and category progression.",
+      "states": {
+        "loading": "Skeleton of the player card and stats grid",
+        "empty": "N/A - Stats start at Level 1, 0 XP",
+        "error": "Failed to load player data banner at top"
+      },
+      "layout": "Scrollable view. Top section: Player Hero Card - a surfaceSecondary card with the cinematic avatar clipped in a hexagon or squircle, 'BETA' badge overlay, Player Name, large overall Level text (Rajdhani), and a thick animated XP bar (brandPrimary). Middle section: 'Statistiche' list/grid - 5 stacked surfaceSecondary cards for each category (Lavoro, Amore, Vita, Sport, Viaggi). Each card shows the category icon, current level, win rate (%), and a slim XP bar. Bottom: Sticky CTA container at the screen root (safe-area aware) with 'Azioni (Actions)' button."
+    },
+    {
+      "name": "Actions Hub",
+      "purpose": "Central menu to select what to do next: Quiz, Suggest, or Inspire.",
+      "states": {
+        "loading": "N/A",
+        "empty": "N/A",
+        "error": "N/A"
+      },
+      "layout": "Stack of 3 prominent surfaceSecondary cards. First card: 'Rispondi alle domande' highlighted with a subtle brandTertiary background and brandPrimary icon. Second card: 'Suggerisci domande'. Third card: 'Fatti ispirare' (AI Quests). Each row is min 72pt high with a right chevron."
+    },
+    {
+      "name": "Category Selection",
+      "purpose": "Select which life category to target for the chosen action.",
+      "states": {
+        "loading": "N/A",
+        "empty": "N/A",
+        "error": "N/A"
+      },
+      "layout": "List of 5 categories. Each row is a surfaceSecondary tile with left-aligned Phosphor icon, category name, and current level in that category. No complex stats, just a quick picker."
+    },
+    {
+      "name": "Quiz Gameplay",
+      "purpose": "The core mechanic: answering True/False questions in a focused, high-contrast environment.",
+      "states": {
+        "loading": "Centered spinner while fetching next question",
+        "empty": "Illustration + 'No more questions in this category'",
+        "error": "Retry button if question fetch fails"
+      },
+      "layout": "Top bar: Category Name and Question Counter (e.g., '3/10'). Center: A large surfaceSecondary card containing the question text in Satoshi xl, centered for readability. Bottom: Two equally sized large buttons side-by-side (flex: 1). Left button 'FALSO' with error (ruby) styling, Right button 'VERO' with success (emerald) styling. Haptic feedback on tap."
+    },
+    {
+      "name": "Suggest Question",
+      "purpose": "Form to suggest new True/False questions with profanity checking.",
+      "states": {
+        "loading": "CTA changes to 'Controllo in corso...' (Checking...) with spinner",
+        "empty": "N/A",
+        "error": "Toast or inline error if profanity is detected"
+      },
+      "layout": "Single column form. Category picker dropdown. Large text input area (surfaceTertiary background, placeholder: 'Scrivi la domanda...'). A Segmented Control for 'Vero' / 'Falso' correct answer. Bottom sticky CTA: 'Invia'."
+    },
+    {
+      "name": "Inspiration (Quests)",
+      "purpose": "AI suggested real-world activities presented as RPG Quests.",
+      "states": {
+        "loading": "Skeleton cards with scanning animation",
+        "empty": "No quests generated yet.",
+        "error": "Error fetching AI suggestions."
+      },
+      "layout": "List of 'Missioni' (Quests). Each suggestion is a surfaceSecondary card with a bold title, a brief description, and an XP reward tag (e.g., '+50 XP'). Includes a subtle border or accent color based on the category."
+    }
+  ],
+  "images": {
+    "auth_bg": {
+      "url": "https://images.unsplash.com/photo-1518112166137-85f9979a43aa?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MTN8MHwxfHNlYXJjaHwxfHxkYXJrJTIwYXRtb3NwaGVyaWMlMjBnZW9tZXRyaWMlMjB0ZXh0dXJlfGVufDB8fHx8MTc4MTAyNTIxM3ww&ixlib=rb-4.1.0&q=85",
+      "alt": "Dark atmospheric geometric texture"
+    },
+    "avatar_beta": {
+      "url": "https://images.unsplash.com/photo-1508179522353-11ba468c4a1c?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzV8MHwxfHNlYXJjaHwxfHxkYXJrJTIwY2luZW1hdGljJTIwcG9ydHJhaXQlMjBzaWxob3VldHRlJTIwbmVvbnxlbnwwfHx8fDE3ODEwMjUyMTh8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Dark cinematic portrait silhouette neon"
+    }
+  },
+  "haptics": {
+    "quiz_answer_tap": "impactLight",
+    "quiz_correct_feedback": "notificationSuccess",
+    "quiz_wrong_feedback": "notificationError",
+    "level_up": "notificationSuccess",
+    "primary_button_press": "impactMedium"
+  },
+  "instructions_to_main_agent": [
+    "Implement the 'Dark-First Utility' personality: Keep backgrounds dark (0D0E11) and rely on surface layer contrasts (#1A1C23 and #252830) instead of heavy shadows.",
+    "Use Rajdhani for all numbers (Levels, XP counters, statistics) and titles to give it an authentic RPG/command-center feel. Use Satoshi for all body text to ensure high readability.",
+    "For the True/False quiz buttons, ensure they are large, easy to hit targets (flex: 1 in a row), colored vividly with Success (Emerald) and Error (Ruby) for intuitive interaction.",
+    "Ensure all primary CTAs are sticky at the bottom, placed inside a safe-area aware root container, so they are always reachable without scrolling.",
+    "Apply a top-to-bottom dark gradient scrim over the auth_bg image to ensure the typography remains fully legible.",
+    "Make the 'BETA' badge on the avatar visually distinct (e.g., a brandTertiary chip overlaying the image corner) to fulfill the problem statement constraint."
+  ]
+}
