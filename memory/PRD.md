@@ -1,27 +1,35 @@
-# GDR Personale — PRD
+# GDR Personale — PRD (v2)
 
 ## Concept
-Personal RPG-style stats app in Italian. Users answer True/False quiz questions (like a driving-license exam) across 5 life categories: Lavoro, Amore, Vita, Sport, Viaggi. Earn XP, level up, get AI-generated activity quests.
+Personal RPG-style "experience tracker" in Italian. Users answer "Hai fatto questa esperienza?" questions across categories. **No right/wrong**: SÌ gives +15 XP and counts as an experience; NON ANCORA gives 0. The goal is to build an ever-growing portrait of who the user is and what they've done — XP and levels accumulate infinitely.
 
 ## Pages
 1. **Auth** (`/auth`) — Login / Register tabs.
-2. **Dashboard** (`/dashboard`) — Avatar with BETA badge (non-personalizable), overall level + XP bar, 5 category stat cards (answered, win rate, XP, level). CTA → Actions.
-3. **Actions** (`/actions`) — 3 cards: Rispondi alle domande / Suggerisci domande / Fatti ispirare.
-4. **Quiz** (`/quiz`) — Category select → V/F gameplay with feedback + XP gain.
-5. **Suggest** (`/suggest`) — Category select → form (text, correct answer V/F) with profanity filter.
-6. **Inspire** (`/inspire`) — Category select → AI-generated quest list (Claude Sonnet 4.6 via Emergent LLM Key).
+2. **Dashboard** (`/dashboard`) — Vibrant violet/magenta gradient hero with avatar (BETA badge), Level + total XP bar; quick stats (Esperienze fatte / Missioni attive / Completate); **Missioni attive** section (accepted AI quests with Completata + remove); category stat cards.
+3. **Actions** (`/actions`) — 3 cards.
+4. **Quiz** (`/quiz`) — Category → Subcategory → "L'hai fatto?" with SÌ FATTO / NON ANCORA.
+5. **Suggest** (`/suggest`) — Category list with **+ Nuova categoria** → Subcategory list with **+ Nuova sottocategoria** → Question form (single text, profanity-filtered).
+6. **Inspire** (`/inspire`) — Category → AI quests with Accetta ✓ / Rifiuta ✗. Accepted quests appear on dashboard.
 
 ## Backend (FastAPI + MongoDB)
 - JWT auth (bcrypt)
-- Pre-seeded 150 questions (30 × 5 categories) on startup
-- Profanity filter: Italian wordlist
-- Endpoints: /api/auth/{register,login}, /api/me, /api/categories, /api/questions/random, /api/answers, /api/questions/suggest, /api/inspire
-- XP: +20 correct, +5 wrong, +30 for accepted suggestion
+- Collections: users, categories (default + community), subcategories (default + community), questions, user.quests embedded
+- Pre-seeded: 5 categories × 5 subcategories × ~5 questions = 125 questions
+- Italian profanity filter applied to all user-submitted text
+- LLM: Anthropic Claude Sonnet 4.6 via Emergent LLM Key for `/api/inspire`
+- XP: +15 per experience done, +25 per accepted suggestion, +N per completed quest
 
-## Integrations
-- **Emergent LLM Key** with `anthropic/claude-sonnet-4-6` for "Fatti ispirare" with static fallback per category
+## Default categories & subcategories (seeded)
+- **Lavoro**: Elettricità, Sanità, Turismo, Meccanica, Informatica
+- **Amore**: Relazioni di coppia, Amicizia, Famiglia, Appuntamenti, Convivenza
+- **Vita**: Cucina, Bricolage, Giardinaggio, Lettura, Mindfulness
+- **Sport**: Sci, Nuoto, Calcio, Ciclismo, Palestra
+- **Viaggi**: Europa, Asia, Americhe, Avventura outdoor, Crociere
+
+## Theme
+Dark base (#0E0C1A) + vibrant violet-to-magenta gradients, cyan & amber accents. Joyful RPG quest-log feel, not childish.
 
 ## Future enhancements
-- Avatar personalization (currently BETA placeholder)
-- Push notifications for daily quests
-- Streaks & achievements
+- Avatar customization based on level milestones (currently BETA)
+- Quest reminders
+- Streaks & badges
